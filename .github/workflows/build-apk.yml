@@ -55,9 +55,8 @@ jobs:
           make_latest: true
           body: |
             ### Novedades de REM:
-            - **Calculadora de Productos y Carrito de Compras**: Busca y añade artículos disponibles en stock mostrando en tiempo real los 3 totales generales (`Precio Venta $`, `Multiplicador Bs.` y `Ajustado BCV $`).
-            - **Descuento Automático de Stock y Ticket Imprimible**: Al confirmar la compra se descuentan las unidades del inventario automáticamente y se abre el Ticket de Compra listo para imprimir o exportar en PDF/HTML/Texto.
-            - **Factura Fiscal (+16% por Producto) e Historial SQLite**: Opción anidada en el ticket para crear y registrar en Factura Fiscal sumando el 16% individualmente a cada producto y guardando todo en el historial de compras.
+            - **Facturación Formato Estándar de Venezuela**: Nuevo módulo «Facturación» (también enlazado al carrito) con encabezado de empresa editable (`REM`), datos del cliente (`Nombre`, `Apellido` y `Dirección corta`), tabla de celdas dinámicas (`Cantidad`, `Descripción`, `Precio Base`, `Precio Total`), desglose opcional de `Subtotal + IVA (16%)` y fila final de `Valor Total` lista para PDF Carta e impresión HTML.
+            - **Calculadora de Productos y Carrito de Compras**: Busca y añade artículos disponibles en stock mostrando en tiempo real los 3 totales generales (`Precio Venta $`, `Multiplicador Bs.` y `Ajustado BCV $`), con descuento automático de inventario e historial SQLite.
             - **Identidad Visual REM, Acerca de (`Jhonny Ocariz`) y Arranque Ultrarrápido**.
           files: |
             build/apk/REM_v1.3.apk

@@ -1237,6 +1237,7 @@ def _asegurar_tablas_compras(cursor=None):
     );
     """)
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_compra_items_compra ON compra_items(compra_id);")
+    _asegurar_tablas_facturas_vzla(cursor)
 
     if cerrar_al_final and conn is not None:
         conn.commit()
@@ -1580,5 +1581,352 @@ def obtener_historial_compras(limite: int = 100) -> List[Dict[str, Any]]:
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM compras ORDER BY id DESC LIMIT ?", (int(limite),))
     rows = cursor.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+# =========================================================================
+# FACTURACIÓN FORMATO ESTÁNDAR DE VENEZUELA (CELDAS DINÁMICAS, CLIENTE Y VALOR TOTAL)
+# =========================================================================
+_TABLAS_FACTURAS_VZLA_LISTAS = False
+
+
+def _asegurar_tablas_facturas_vzla(cursor=None):
+    """Crea las tablas para Facturas con formato estándar de Venezuela y configuración de empresa."""
+    global _TABLAS_FACTURAS_VZLA_LISTAS
+    cerrar = False
+    conn = None
+    if cursor is None:
+        if _TABLAS_FACTURAS_VZLA_LISTAS:
+            return
+        conn = get_connection()
+        cursor = conn.cursor()
+        cerrar = True
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS configuracion_empresa (
+        clave TEXT PRIMARY KEY,
+        valor TEXT NOT NULL
+    );
+    """)
+    cursor.execute("INSERT OR IGNORE INTO configuracion_empresa (clave, valor) VALUES ('nombre_empresa', 'REM');")
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS facturas_vzla (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nro_factura TEXT UNIQUE NOT NULL,
+        nro_control TEXT NOT NULL,
+        fecha_emision TEXT NOT NULL,
+        empresa_nombre TEXT NOT NULL DEFAULT 'REM',
+        cliente_nombre TEXT NOT NULL DEFAULT '',
+        cliente_apellido TEXT NOT NULL DEFAULT '',
+        cliente_direccion TEXT NOT NULL DEFAULT '',
+        moneda TEXT NOT NULL DEFAULT 'USD',
+        tasa_bcv REAL NOT NULL DEFAULT 0.0,
+        aplica_iva INTEGER NOT NULL DEFAULT 1,
+        iva_porcentaje REAL NOT NULL DEFAULT 16.0,
+        subtotal REAL NOT NULL DEFAULT 0.0,
+        monto_iva REAL NOT NULL DEFAULT 0.0,
+        valor_total REAL NOT NULL DEFAULT 0.0,
+        compra_id INTEGER NULL
+    );
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS factura_vzla_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        factura_id INTEGER NOT NULL,
+        producto_id INTEGER NULL,
+        cantidad REAL NOT NULL DEFAULT 1,
+        descripcion TEXT NOT NULL,
+        precio_base REAL NOT NULL DEFAULT 0.0,
+        precio_total REAL NOT NULL DEFAULT 0.0,
+        FOREIGN KEY (factura_id) REFERENCES facturas_vzla(id) ON DELETE CASCADE
+    );
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_factura_vzla_items_fac ON factura_vzla_items(factura_id);")
+
+    if cerrar and conn is not None:
+        conn.commit()
+        conn.close()
+    _TABLAS_FACTURAS_VZLA_LISTAS = True
+
+
+def obtener_nombre_empresa() -> str:
+    """Obtiene el nombre de la empresa guardado para el encabezado de la factura (por defecto 'REM')."""
+    _asegurar_tablas_facturas_vzla()
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT valor FROM configuracion_empresa WHERE clave = 'nombre_empresa'")
+    row = cur.fetchone()
+    conn.close()
+    val = (row["valor"] if row else "REM").strip()
+    return val or "REM"
+
+
+def guardar_nombre_empresa(nombre: str):
+    """Persiste el nombre de la empresa para futuras facturas."""
+    limpio = (nombre or "").strip() or "REM"
+    _asegurar_tablas_facturas_vzla()
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("INSERT OR REPLACE INTO configuracion_empresa (clave, valor) VALUES ('nombre_empresa', ?)", (limpio,))
+    conn.commit()
+    conn.close()
+
+
+def formatear_moneda_factura(monto: Optional[float], moneda: str = "USD") -> str:
+    """Formatea un monto según la moneda seleccionada en la factura ('USD' o 'BS')."""
+    if (moneda or "USD").upper() == "BS":
+        return formatear_bs(monto if monto is not None else 0.0)
+    return formatear_usd(monto if monto is not None else 0.0)
+
+
+def calcular_totales_factura_vzla(
+    items: List[Dict[str, Any]],
+    aplica_iva: bool = True,
+    iva_porcentaje: float = 16.0,
+) -> Dict[str, Any]:
+    """
+    Calcula en tiempo real cada fila dinámica (Cantidad × Precio Base = Precio Total),
+    el Subtotal (Base Imponible), el IVA (16% por ítem) y el Valor Total de la factura.
+    """
+    filas_limpias: List[Dict[str, Any]] = []
+    subtotal = 0.0
+    iva_acum = 0.0
+    factor = (float(iva_porcentaje) / 100.0) if aplica_iva else 0.0
+
+    for it in items:
+        desc = str(it.get("descripcion") or "").strip()
+        try:
+            cant = float(it.get("cantidad") or 0)
+        except (TypeError, ValueError):
+            cant = 0.0
+        try:
+            p_base = float(it.get("precio_base") or 0)
+        except (TypeError, ValueError):
+            p_base = 0.0
+
+        cant_seg = max(0.0, cant)
+        base_seg = max(0.0, round(p_base, 2))
+        p_tot = round(cant_seg * base_seg, 2)
+        iva_item = round(round(base_seg * factor, 2) * cant_seg, 2) if aplica_iva else 0.0
+
+        filas_limpias.append({
+            "producto_id": it.get("producto_id"),
+            "cantidad": int(cant_seg) if cant_seg == int(cant_seg) else round(cant_seg, 2),
+            "descripcion": desc,
+            "precio_base": base_seg,
+            "precio_total": p_tot,
+            "iva_item": iva_item,
+        })
+        subtotal += p_tot
+        iva_acum += iva_item
+
+    subtotal = round(subtotal, 2)
+    monto_iva = round(iva_acum, 2) if aplica_iva else 0.0
+    valor_total = round(subtotal + monto_iva, 2)
+
+    return {
+        "items": filas_limpias,
+        "aplica_iva": bool(aplica_iva),
+        "iva_porcentaje": float(iva_porcentaje),
+        "subtotal": subtotal,
+        "monto_iva": monto_iva,
+        "valor_total": valor_total,
+    }
+
+
+def obtener_siguiente_correlativo_factura_vzla() -> Dict[str, str]:
+    """Devuelve el próximo N° de Factura y N° de Control con formato venezolano."""
+    _asegurar_tablas_facturas_vzla()
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT COUNT(*) AS total FROM facturas_vzla")
+    sig = int(cur.fetchone()["total"] or 0) + 1
+    while True:
+        nro_fac = f"FAC-{sig:06d}"
+        cur.execute("SELECT 1 FROM facturas_vzla WHERE nro_factura = ?", (nro_fac,))
+        if not cur.fetchone():
+            break
+        sig += 1
+    conn.close()
+    return {
+        "nro_factura": f"FAC-{sig:06d}",
+        "nro_control": f"00-{sig:06d}",
+    }
+
+
+def guardar_factura_vzla(
+    empresa_nombre: str,
+    cliente_nombre: str,
+    cliente_apellido: str,
+    cliente_direccion: str,
+    items: List[Dict[str, Any]],
+    aplica_iva: bool = True,
+    moneda: str = "USD",
+    tasa_bcv: Optional[float] = None,
+    compra_id: Optional[int] = None,
+    descontar_stock: bool = False,
+) -> Dict[str, Any]:
+    """
+    Registra una factura con el formato estándar de Venezuela en SQLite.
+    Opcionalmente descuenta stock si fue creada directamente desde el módulo de Facturación.
+    """
+    from datetime import datetime
+
+    _asegurar_tablas_facturas_vzla()
+    items_validos = [
+        it for it in items
+        if str(it.get("descripcion") or "").strip() and float(it.get("cantidad") or 0) > 0
+    ]
+    if not items_validos:
+        return {"exito": False, "mensaje": "Agrega al menos un producto con descripción y cantidad mayor a 0."}
+
+    calc = calcular_totales_factura_vzla(items_validos, aplica_iva=aplica_iva)
+    emp_clean = (empresa_nombre or "").strip() or "REM"
+    nom_clean = (cliente_nombre or "").strip() or "Consumidor"
+    ape_clean = (cliente_apellido or "").strip() or "Final"
+    dir_clean = (cliente_direccion or "").strip() or "Venezuela"
+    mon_clean = (moneda or "USD").upper()
+    t_bcv = float(tasa_bcv) if (tasa_bcv and float(tasa_bcv) > 0) else obtener_tasas()["tasa_bcv"]
+
+    conn = get_connection()
+    cur = conn.cursor()
+    try:
+        if descontar_stock and compra_id is None:
+            for it in calc["items"]:
+                pid = it.get("producto_id")
+                if pid:
+                    cant_int = int(round(float(it["cantidad"])))
+                    cur.execute("SELECT sku, nombre, cantidad FROM productos WHERE id = ? AND activo = 1", (int(pid),))
+                    r_p = cur.fetchone()
+                    if r_p and cant_int > int(r_p["cantidad"] or 0):
+                        conn.rollback()
+                        conn.close()
+                        return {
+                            "exito": False,
+                            "mensaje": f"Stock insuficiente para {r_p['sku']} (disponible: {r_p['cantidad']}).",
+                        }
+            for it in calc["items"]:
+                pid = it.get("producto_id")
+                if pid:
+                    cant_int = int(round(float(it["cantidad"])))
+                    cur.execute(
+                        "UPDATE productos SET cantidad = MAX(0, cantidad - ?), fecha_actualizacion = CURRENT_TIMESTAMP WHERE id = ?",
+                        (cant_int, int(pid)),
+                    )
+
+        cur.execute("SELECT COUNT(*) AS total FROM facturas_vzla")
+        sig = int(cur.fetchone()["total"] or 0) + 1
+        while True:
+            nro_fac = f"FAC-{sig:06d}"
+            cur.execute("SELECT 1 FROM facturas_vzla WHERE nro_factura = ?", (nro_fac,))
+            if not cur.fetchone():
+                break
+            sig += 1
+        nro_ctrl = f"00-{sig:06d}"
+        fecha_emision = datetime.now().strftime("%d/%m/%Y %I:%M %p")
+
+        cur.execute("INSERT OR REPLACE INTO configuracion_empresa (clave, valor) VALUES ('nombre_empresa', ?)", (emp_clean,))
+
+        cur.execute(
+            """
+            INSERT INTO facturas_vzla (
+                nro_factura, nro_control, fecha_emision,
+                empresa_nombre, cliente_nombre, cliente_apellido, cliente_direccion,
+                moneda, tasa_bcv, aplica_iva, iva_porcentaje,
+                subtotal, monto_iva, valor_total, compra_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                nro_fac,
+                nro_ctrl,
+                fecha_emision,
+                emp_clean,
+                nom_clean,
+                ape_clean,
+                dir_clean,
+                mon_clean,
+                t_bcv,
+                1 if aplica_iva else 0,
+                16.0,
+                calc["subtotal"],
+                calc["monto_iva"],
+                calc["valor_total"],
+                compra_id,
+            ),
+        )
+        fac_id = cur.lastrowid
+
+        cur.executemany(
+            """
+            INSERT INTO factura_vzla_items (
+                factura_id, producto_id, cantidad, descripcion, precio_base, precio_total
+            ) VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    fac_id,
+                    it.get("producto_id"),
+                    float(it["cantidad"]),
+                    it["descripcion"],
+                    float(it["precio_base"]),
+                    float(it["precio_total"]),
+                )
+                for it in calc["items"]
+            ],
+        )
+
+        if compra_id is not None:
+            cur.execute(
+                "UPDATE compras SET es_fiscal = 1, nro_factura_fiscal = ?, fecha_fiscal = ? WHERE id = ?",
+                (nro_fac, fecha_emision, int(compra_id)),
+            )
+
+        conn.commit()
+    except Exception as exc:
+        conn.rollback()
+        conn.close()
+        return {"exito": False, "mensaje": f"Error al guardar la factura: {exc}"}
+
+    conn.close()
+    if descontar_stock and compra_id is None:
+        invalidar_cache(invalidar_productos=True)
+    return {"exito": True, "factura": obtener_factura_vzla_detalle(fac_id)}
+
+
+def obtener_factura_vzla_detalle(factura_id: int) -> Optional[Dict[str, Any]]:
+    """Obtiene todos los datos de una factura venezolana y sus filas de productos."""
+    _asegurar_tablas_facturas_vzla()
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM facturas_vzla WHERE id = ?", (int(factura_id),))
+    cab = cur.fetchone()
+    if not cab:
+        conn.close()
+        return None
+    cur.execute("SELECT * FROM factura_vzla_items WHERE factura_id = ? ORDER BY id ASC", (int(factura_id),))
+    rows = cur.fetchall()
+    conn.close()
+
+    fac = dict(cab)
+    items = []
+    for r in rows:
+        d = dict(r)
+        c_val = float(d["cantidad"])
+        d["cantidad"] = int(c_val) if c_val == int(c_val) else round(c_val, 2)
+        items.append(d)
+    fac["items"] = items
+    return fac
+
+
+def obtener_historial_facturas_vzla(limite: int = 80) -> List[Dict[str, Any]]:
+    """Lista las facturas emitidas bajo el formato estándar venezolano (más recientes primero)."""
+    _asegurar_tablas_facturas_vzla()
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT * FROM facturas_vzla ORDER BY id DESC LIMIT ?", (int(limite),))
+    rows = cur.fetchall()
     conn.close()
     return [dict(r) for r in rows]

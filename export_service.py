@@ -883,3 +883,533 @@ def generar_texto_compra(compra: Dict[str, Any], modo_fiscal: bool = False) -> s
             f"*TOTAL AJUSTADO BCV: {database.formatear_usd(compra['subtotal_bcv_usd'])}*",
         ])
     return "\n".join(lineas)
+
+
+# =========================================================================
+# EXPORTACIÓN DE FACTURA FORMATO ESTÁNDAR DE VENEZUELA (PDF CARTA, HTML Y TEXTO)
+# =========================================================================
+def exportar_factura_vzla_pdf(factura: Dict[str, Any]) -> str:
+    """
+    Genera una Factura PDF 1.4 vertical formato Carta (612x792 pt, 100% Python puro)
+    con formato estándar de Venezuela y paleta moderna amigable:
+    - Encabezado superior con Nombre de la Empresa, N° Factura, N° Control y Fecha.
+    - Bloque de Datos del Cliente (Nombre, Apellido y Dirección corta).
+    - Tabla de productos (Cantidad, Descripción, Precio Base, Precio Total).
+    - Cierre alineado debajo de 'Precio Total' (Subtotal + IVA 16% opcional + Valor Total).
+    """
+    export_dir = get_export_dir()
+    nro_fac = factura.get("nro_factura") or "FAC-000001"
+    nro_ctrl = factura.get("nro_control") or "00-000001"
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    pdf_path = os.path.join(export_dir, f"Factura_Vzla_{nro_fac}_{timestamp}.pdf")
+
+    def esc_pdf(texto: str) -> str:
+        limpio = str(texto).encode("latin-1", errors="replace").decode("latin-1")
+        return limpio.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    moneda = (factura.get("moneda") or "USD").upper()
+    fmt = lambda m: database.formatear_moneda_factura(m, moneda)
+
+    items = factura.get("items") or []
+    filas_por_pagina = 22
+    paginas_datos = [items[i:i + filas_por_pagina] for i in range(0, max(1, len(items)), filas_por_pagina)]
+
+    objetos_pdf = []
+
+    def agregar_objeto(contenido_bytes: bytes) -> int:
+        objetos_pdf.append(contenido_bytes)
+        return len(objetos_pdf)
+
+    agregar_objeto(b"")  # 1: Catalog
+    agregar_objeto(b"")  # 2: Pages
+    font_reg_id = agregar_objeto(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+    font_bold_id = agregar_objeto(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
+
+    page_ids = []
+    num_paginas = len(paginas_datos)
+    emp_nombre = (factura.get("empresa_nombre") or "REM").strip()
+    cli_nombre = (factura.get("cliente_nombre") or "").strip()
+    cli_apellido = (factura.get("cliente_apellido") or "").strip()
+    cli_dir = (factura.get("cliente_direccion") or "").strip()
+    fecha_em = factura.get("fecha_emision") or ""
+    tasa_bcv = float(factura.get("tasa_bcv") or 0.0)
+    aplica_iva = bool(factura.get("aplica_iva"))
+
+    for idx_pag, lote in enumerate(paginas_datos, start=1):
+        cmd = []
+
+        # 1. Banda superior moderna Índigo (#4F46E5 -> 0.31, 0.27, 0.90)
+        cmd.append("0.31 0.27 0.90 rg")
+        cmd.append("36 706 540 54 re f")
+        cmd.append("1 1 1 rg")
+        cmd.append(f"BT /F2 20 Tf 48 733 Td ({esc_pdf(emp_nombre.upper())}) Tj ET")
+        cmd.append(f"BT /F1 9 Tf 48 716 Td ({esc_pdf('FACTURA COMERCIAL • FORMATO ESTANDAR VENEZUELA')}) Tj ET")
+
+        cmd.append(f"BT /F2 10 Tf 405 742 Td ({esc_pdf('FACTURA Nro: ' + nro_fac)}) Tj ET")
+        cmd.append(f"BT /F1 9 Tf 405 728 Td ({esc_pdf('CONTROL Nro: ' + nro_ctrl)}) Tj ET")
+        cmd.append(f"BT /F1 8.5 Tf 405 715 Td ({esc_pdf('Fecha: ' + fecha_em)}) Tj ET")
+
+        # 2. Recuadro amigable Datos del Cliente debajo del encabezado (#EEF2FF -> 0.93, 0.95, 1.0)
+        cmd.append("0.93 0.95 1.00 rg")
+        cmd.append("36 638 540 58 re f")
+        cmd.append("0.78 0.82 0.98 RG 0.8 w")
+        cmd.append("36 638 540 58 re S")
+
+        cmd.append("0.31 0.27 0.90 rg")
+        cmd.append(f"BT /F2 9 Tf 46 682 Td ({esc_pdf('DATOS DEL CLIENTE')}) Tj ET")
+        cmd.append("0.12 0.16 0.23 rg")
+        cmd.append(f"BT /F2 9.5 Tf 46 666 Td ({esc_pdf('Nombre:')}) Tj ET")
+        cmd.append(f"BT /F1 9.5 Tf 92 666 Td ({esc_pdf(cli_nombre[:32])}) Tj ET")
+        cmd.append(f"BT /F2 9.5 Tf 285 666 Td ({esc_pdf('Apellido:')}) Tj ET")
+        cmd.append(f"BT /F1 9.5 Tf 334 666 Td ({esc_pdf(cli_apellido[:32])}) Tj ET")
+        cmd.append(f"BT /F2 9.5 Tf 46 648 Td ({esc_pdf('Direccion corta:')}) Tj ET")
+        cmd.append(f"BT /F1 9.5 Tf 126 648 Td ({esc_pdf(cli_dir[:68])}) Tj ET")
+
+        # 3. Encabezado de Tabla de Productos (4 columnas: Cantidad, Descripción, Precio Base, Precio Total)
+        # X cols: [36..96 Cantidad] [96..376 Descripcion] [376..476 Precio Base] [476..576 Precio Total]
+        y_th = 608
+        cmd.append("0.12 0.16 0.23 rg")
+        cmd.append(f"36 {y_th} 540 20 re f")
+        cmd.append("1 1 1 rg")
+        cmd.append(f"BT /F2 9 Tf 44 {y_th + 6} Td ({esc_pdf('CANTIDAD')}) Tj ET")
+        cmd.append(f"BT /F2 9 Tf 104 {y_th + 6} Td ({esc_pdf('DESCRIPCION')}) Tj ET")
+        cmd.append(f"BT /F2 9 Tf 386 {y_th + 6} Td ({esc_pdf('PRECIO BASE')}) Tj ET")
+        cmd.append(f"BT /F2 9 Tf 486 {y_th + 6} Td ({esc_pdf('PRECIO TOTAL')}) Tj ET")
+
+        y = y_th - 16
+        for idx_f, it in enumerate(lote):
+            if idx_f % 2 == 1:
+                cmd.append("0.97 0.98 1.00 rg")
+                cmd.append(f"36 {y - 4} 540 17 re f")
+            cmd.append("0.88 0.91 0.95 RG 0.4 w")
+            cmd.append(f"36 {y - 4} 540 0 re S")
+
+            cant_s = str(it.get("cantidad", 1))
+            desc_s = str(it.get("descripcion") or "")[:52]
+            base_s = fmt(it.get("precio_base", 0.0))
+            tot_s = fmt(it.get("precio_total", 0.0))
+
+            cmd.append("0.12 0.16 0.23 rg")
+            cmd.append(f"BT /F2 9 Tf 52 {y} Td ({esc_pdf(cant_s)}) Tj ET")
+            cmd.append(f"BT /F1 9 Tf 104 {y} Td ({esc_pdf(desc_s)}) Tj ET")
+            cmd.append(f"BT /F1 9 Tf 388 {y} Td ({esc_pdf(base_s)}) Tj ET")
+            cmd.append(f"BT /F2 9 Tf 488 {y} Td ({esc_pdf(tot_s)}) Tj ET")
+            y -= 17
+
+        # 4. Cierre: Fila(s) finales alineadas directamente debajo de la columna 'Precio Total' (X: 376..576)
+        if idx_pag == num_paginas:
+            y_close = y - 8
+            if aplica_iva:
+                # Subtotal
+                cmd.append("0.96 0.97 0.99 rg")
+                cmd.append(f"376 {y_close - 6} 200 18 re f")
+                cmd.append("0.28 0.33 0.41 rg")
+                cmd.append(f"BT /F2 9 Tf 384 {y_close - 1} Td ({esc_pdf('Subtotal:')}) Tj ET")
+                cmd.append("0.12 0.16 0.23 rg")
+                cmd.append(f"BT /F2 9 Tf 488 {y_close - 1} Td ({esc_pdf(fmt(factura.get('subtotal', 0.0)))}) Tj ET")
+                y_close -= 20
+
+                # IVA 16%
+                cmd.append("0.95 0.94 1.00 rg")
+                cmd.append(f"376 {y_close - 6} 200 18 re f")
+                cmd.append("0.31 0.27 0.90 rg")
+                cmd.append(f"BT /F2 9 Tf 384 {y_close - 1} Td ({esc_pdf('IVA (16%):')}) Tj ET")
+                cmd.append(f"BT /F2 9 Tf 488 {y_close - 1} Td ({esc_pdf('+' + fmt(factura.get('monto_iva', 0.0)))}) Tj ET")
+                y_close -= 24
+
+            # Fila Final Destacada: VALOR TOTAL debajo de Precio Total (#059669 -> 0.02, 0.59, 0.41)
+            cmd.append("0.02 0.59 0.41 rg")
+            cmd.append(f"376 {y_close - 8} 200 24 re f")
+            cmd.append("1 1 1 rg")
+            cmd.append(f"BT /F2 10 Tf 384 {y_close} Td ({esc_pdf('VALOR TOTAL:')}) Tj ET")
+            cmd.append(f"BT /F2 11 Tf 486 {y_close} Td ({esc_pdf(fmt(factura.get('valor_total', 0.0)))}) Tj ET")
+
+            # Nota referencial BCV al pie izquierdo
+            if tasa_bcv > 0:
+                val_tot = float(factura.get("valor_total") or 0.0)
+                ref_txt = (
+                    f"Tasa BCV ref.: {database.formatear_bs(tasa_bcv)} | Equivalente: {database.formatear_bs(val_tot * tasa_bcv)}"
+                    if moneda == "USD"
+                    else f"Tasa BCV ref.: {database.formatear_bs(tasa_bcv)} | Equivalente USD: {database.formatear_usd(val_tot / tasa_bcv)}"
+                )
+                cmd.append("0.40 0.45 0.54 rg")
+                cmd.append(f"BT /F1 8 Tf 36 {y_close} Td ({esc_pdf(ref_txt)}) Tj ET")
+
+        stream_bytes = "\n".join(cmd).encode("latin-1", errors="replace")
+        stream_id = agregar_objeto(
+            f"<< /Length {len(stream_bytes)} >>\nstream\n".encode("ascii")
+            + stream_bytes
+            + b"\nendstream"
+        )
+        page_obj = (
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Resources << /Font << /F1 {font_reg_id} 0 R /F2 {font_bold_id} 0 R >> >> "
+            f"/Contents {stream_id} 0 R >>"
+        ).encode("ascii")
+        page_ids.append(agregar_objeto(page_obj))
+
+    kids_str = " ".join(f"{pid} 0 R" for pid in page_ids)
+    objetos_pdf[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objetos_pdf[1] = f"<< /Type /Pages /Kids [{kids_str}] /Count {len(page_ids)} >>".encode("ascii")
+
+    salida = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = [0]
+    for i, obj_bytes in enumerate(objetos_pdf, start=1):
+        offsets.append(len(salida))
+        salida.extend(f"{i} 0 obj\n".encode("ascii"))
+        salida.extend(obj_bytes)
+        salida.extend(b"\nendobj\n")
+
+    xref_pos = len(salida)
+    salida.extend(f"xref\n0 {len(objetos_pdf) + 1}\n".encode("ascii"))
+    salida.extend(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        salida.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+
+    salida.extend(
+        f"trailer\n<< /Size {len(objetos_pdf) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+    )
+
+    with open(pdf_path, "wb") as f:
+        f.write(salida)
+    return pdf_path
+
+
+def exportar_factura_vzla_html(factura: Dict[str, Any]) -> str:
+    """
+    Genera la Factura en HTML imprimible con diseño moderno y paleta de colores amigable,
+    respetando la estructura venezolana: Empresa arriba -> Cliente (Nombre, Apellido, Dirección corta) ->
+    Tabla (Cantidad, Descripción, Precio Base, Precio Total) -> Fila Valor Total debajo de Precio Total.
+    """
+    export_dir = get_export_dir()
+    nro_fac = factura.get("nro_factura") or "FAC-000001"
+    nro_ctrl = factura.get("nro_control") or "00-000001"
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    html_path = os.path.join(export_dir, f"Factura_Vzla_{nro_fac}_{timestamp}.html")
+
+    moneda = (factura.get("moneda") or "USD").upper()
+    fmt = lambda m: database.formatear_moneda_factura(m, moneda)
+    tasa_bcv = float(factura.get("tasa_bcv") or 0.0)
+    aplica_iva = bool(factura.get("aplica_iva"))
+    val_tot = float(factura.get("valor_total") or 0.0)
+
+    filas_html = []
+    for it in factura.get("items") or []:
+        filas_html.append(f"""
+        <tr>
+            <td class="col-cant">{it.get('cantidad', 1)}</td>
+            <td class="col-desc">{it.get('descripcion', '')}</td>
+            <td class="col-num">{fmt(it.get('precio_base', 0.0))}</td>
+            <td class="col-tot">{fmt(it.get('precio_total', 0.0))}</td>
+        </tr>""")
+
+    filas_previas_iva = (
+        f"""
+        <tr class="row-sub">
+            <td colspan="2" class="empty-cell"></td>
+            <td class="lbl-close">Subtotal (Base Imponible)</td>
+            <td class="val-close">{fmt(factura.get('subtotal', 0.0))}</td>
+        </tr>
+        <tr class="row-iva">
+            <td colspan="2" class="empty-cell"></td>
+            <td class="lbl-close iva-txt">IVA (16%)</td>
+            <td class="val-close iva-txt">+{fmt(factura.get('monto_iva', 0.0))}</td>
+        </tr>
+        """
+        if aplica_iva
+        else ""
+    )
+
+    nota_bcv = ""
+    if tasa_bcv > 0:
+        equiv = (
+            f"Equivalente BCV: <strong>{database.formatear_bs(val_tot * tasa_bcv)}</strong>"
+            if moneda == "USD"
+            else f"Equivalente BCV USD: <strong>{database.formatear_usd(val_tot / tasa_bcv)}</strong>"
+        )
+        nota_bcv = f'<div class="bcv-ref">Tasa Oficial BCV referencial: <strong>{database.formatear_bs(tasa_bcv)}</strong> • {equiv}</div>'
+
+    html = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Factura {nro_fac} - {factura.get('empresa_nombre', 'REM')}</title>
+    <style>
+        :root {{
+            --primary: #4F46E5;
+            --primary-soft: #EEF2FF;
+            --primary-border: #C7D2FE;
+            --emerald: #059669;
+            --emerald-soft: #ECFDF5;
+            --slate-dark: #0F172A;
+            --slate-text: #334155;
+            --slate-muted: #64748B;
+            --border: #E2E8F0;
+        }}
+        body {{
+            font-family: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+            background: #F1F5F9;
+            color: var(--slate-dark);
+            margin: 0;
+            padding: 24px 12px;
+        }}
+        .toolbar {{
+            max-width: 820px;
+            margin: 0 auto 16px auto;
+            background: #FFFFFF;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 12px 18px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+        }}
+        .btn-print {{
+            background: var(--primary);
+            color: #FFFFFF;
+            border: none;
+            border-radius: 8px;
+            padding: 10px 20px;
+            font-weight: 700;
+            font-size: 13px;
+            cursor: pointer;
+        }}
+        .invoice-card {{
+            max-width: 820px;
+            margin: 0 auto;
+            background: #FFFFFF;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
+            border: 1px solid var(--border);
+        }}
+        .header-band {{
+            background: linear-gradient(135deg, #4F46E5 0%, #0284C7 100%);
+            color: #FFFFFF;
+            padding: 24px 28px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+        }}
+        .company-name {{
+            font-size: 28px;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            margin: 0;
+        }}
+        .company-sub {{
+            font-size: 12px;
+            opacity: 0.9;
+            margin-top: 4px;
+        }}
+        .invoice-meta {{
+            text-align: right;
+            background: rgba(255, 255, 255, 0.14);
+            padding: 10px 16px;
+            border-radius: 10px;
+            font-size: 12px;
+            line-height: 1.5;
+        }}
+        .invoice-body {{
+            padding: 24px 28px 28px 28px;
+        }}
+        .client-box {{
+            background: var(--primary-soft);
+            border: 1px solid var(--primary-border);
+            border-radius: 12px;
+            padding: 16px 20px;
+            margin-bottom: 22px;
+        }}
+        .client-title {{
+            font-size: 11px;
+            font-weight: 800;
+            text-transform: uppercase;
+            color: var(--primary);
+            letter-spacing: 0.6px;
+            margin-bottom: 10px;
+        }}
+        .client-grid {{
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px 20px;
+            font-size: 13.5px;
+        }}
+        .client-dir {{
+            grid-column: 1 / -1;
+        }}
+        .field-lbl {{
+            color: var(--slate-muted);
+            font-weight: 600;
+            margin-right: 6px;
+        }}
+        .field-val {{
+            color: var(--slate-dark);
+            font-weight: 700;
+        }}
+        table {{
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13.5px;
+        }}
+        thead th {{
+            background: var(--slate-dark);
+            color: #FFFFFF;
+            padding: 11px 12px;
+            font-size: 11.5px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }}
+        thead th:first-child {{ border-top-left-radius: 8px; }}
+        thead th:last-child {{ border-top-right-radius: 8px; }}
+        tbody td {{
+            padding: 11px 12px;
+            border-bottom: 1px solid var(--border);
+            color: var(--slate-text);
+        }}
+        tbody tr:nth-child(even) td {{
+            background: #F8FAFC;
+        }}
+        .col-cant {{ width: 90px; text-align: center; font-weight: 700; color: var(--primary); }}
+        .col-desc {{ text-align: left; font-weight: 600; color: var(--slate-dark); }}
+        .col-num {{ width: 135px; text-align: right; }}
+        .col-tot {{ width: 145px; text-align: right; font-weight: 700; color: var(--slate-dark); }}
+        tfoot td {{
+            padding: 9px 12px;
+        }}
+        .empty-cell {{ border: none !important; background: transparent !important; }}
+        .lbl-close {{
+            text-align: right;
+            font-weight: 600;
+            color: var(--slate-muted);
+            border-bottom: 1px solid var(--border);
+        }}
+        .val-close {{
+            text-align: right;
+            font-weight: 700;
+            color: var(--slate-dark);
+            border-bottom: 1px solid var(--border);
+        }}
+        .iva-txt {{ color: var(--primary); }}
+        .row-final .lbl-total {{
+            background: var(--emerald);
+            color: #FFFFFF;
+            font-weight: 800;
+            font-size: 13px;
+            text-align: right;
+            border-bottom-left-radius: 10px;
+            border-top-left-radius: 10px;
+            padding: 12px;
+        }}
+        .row-final .val-total {{
+            background: var(--emerald);
+            color: #FFFFFF;
+            font-weight: 800;
+            font-size: 16px;
+            text-align: right;
+            border-bottom-right-radius: 10px;
+            border-top-right-radius: 10px;
+            padding: 12px;
+        }}
+        .bcv-ref {{
+            margin-top: 16px;
+            font-size: 12px;
+            color: var(--slate-muted);
+        }}
+        @media print {{
+            body {{ background: #FFFFFF; padding: 0; }}
+            .toolbar {{ display: none; }}
+            .invoice-card {{ box-shadow: none; border: none; max-width: 100%; }}
+            .header-band, thead th, .row-final .lbl-total, .row-final .val-total {{
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }}
+        }}
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <span><strong>{factura.get('empresa_nombre', 'REM')}</strong> • Factura {nro_fac} lista para imprimir</span>
+        <button class="btn-print" onclick="window.print()">Imprimir Factura</button>
+    </div>
+    <div class="invoice-card">
+        <div class="header-band">
+            <div>
+                <h1 class="company-name">{factura.get('empresa_nombre', 'REM')}</h1>
+                <div class="company-sub">Factura Comercial • Formato Estándar de Venezuela</div>
+            </div>
+            <div class="invoice-meta">
+                <div><strong>FACTURA N°:</strong> {nro_fac}</div>
+                <div><strong>CONTROL N°:</strong> {nro_ctrl}</div>
+                <div><strong>Fecha:</strong> {factura.get('fecha_emision', '')}</div>
+            </div>
+        </div>
+        <div class="invoice-body">
+            <div class="client-box">
+                <div class="client-title">Datos del Cliente</div>
+                <div class="client-grid">
+                    <div><span class="field-lbl">Nombre:</span><span class="field-val">{factura.get('cliente_nombre', '')}</span></div>
+                    <div><span class="field-lbl">Apellido:</span><span class="field-val">{factura.get('cliente_apellido', '')}</span></div>
+                    <div class="client-dir"><span class="field-lbl">Dirección corta:</span><span class="field-val">{factura.get('cliente_direccion', '')}</span></div>
+                </div>
+            </div>
+            <table>
+                <thead>
+                    <tr>
+                        <th class="col-cant">Cantidad</th>
+                        <th class="col-desc">Descripción</th>
+                        <th class="col-num">Precio Base</th>
+                        <th class="col-tot">Precio Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {"".join(filas_html)}
+                </tbody>
+                <tfoot>
+                    {filas_previas_iva}
+                    <tr class="row-final">
+                        <td colspan="2" class="empty-cell"></td>
+                        <td class="lbl-total">VALOR TOTAL</td>
+                        <td class="val-total">{fmt(val_tot)}</td>
+                    </tr>
+                </tfoot>
+            </table>
+            {nota_bcv}
+        </div>
+    </div>
+</body>
+</html>"""
+
+    with open(html_path, "w", encoding="utf-8") as f:
+        f.write(html)
+    return html_path
+
+
+def generar_texto_factura_vzla(factura: Dict[str, Any]) -> str:
+    """Genera representación en texto limpio de la factura venezolana para copiar o compartir."""
+    moneda = (factura.get("moneda") or "USD").upper()
+    fmt = lambda m: database.formatear_moneda_factura(m, moneda)
+    lineas = [
+        f"*{factura.get('empresa_nombre', 'REM')}*",
+        f"FACTURA N°: {factura.get('nro_factura')} | CONTROL: {factura.get('nro_control')}",
+        f"Fecha: {factura.get('fecha_emision')}",
+        "-" * 42,
+        f"Cliente: {factura.get('cliente_nombre', '')} {factura.get('cliente_apellido', '')}".strip(),
+        f"Dirección: {factura.get('cliente_direccion', '')}",
+        "-" * 42,
+        "Cant. | Descripción | P. Base | P. Total",
+    ]
+    for it in factura.get("items") or []:
+        lineas.append(
+            f"• {it.get('cantidad')} x {it.get('descripcion')} | "
+            f"Base: {fmt(it.get('precio_base', 0.0))} | Total: {fmt(it.get('precio_total', 0.0))}"
+        )
+    lineas.append("-" * 42)
+    if factura.get("aplica_iva"):
+        lineas.append(f"Subtotal: {fmt(factura.get('subtotal', 0.0))}")
+        lineas.append(f"IVA (16%): +{fmt(factura.get('monto_iva', 0.0))}")
+    lineas.append(f"*VALOR TOTAL: {fmt(factura.get('valor_total', 0.0))}*")
+    return "\n".join(lineas)

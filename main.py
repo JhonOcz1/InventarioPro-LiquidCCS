@@ -65,7 +65,7 @@ def main(page: ft.Page):
         return False
 
     def obtener_altura_panel_expandido() -> int:
-        return 288 if es_ancho_movil() else 204
+        return 292 if es_ancho_movil() else 208
 
     tasas_iniciales = database.obtener_tasas()
     estado = {
@@ -693,6 +693,16 @@ def main(page: ft.Page):
         tooltip="Abrir Calculadora de productos (Carrito e Historial)",
         on_click=lambda e: abrir_modal_calculadora_productos(e),
     )
+    btn_quick_factura = ft.IconButton(
+        icon=ft.Icons.RECEIPT_LONG_ROUNDED,
+        icon_color="#4F46E5",
+        icon_size=18,
+        width=32,
+        height=32,
+        padding=0,
+        tooltip="Generar Factura Formato Estándar de Venezuela",
+        on_click=lambda e: abrir_modal_factura_venezuela(e),
+    )
     btn_quick_tasa = ft.IconButton(
         icon=ft.Icons.CURRENCY_EXCHANGE_ROUNDED,
         icon_color="#B45309",
@@ -736,7 +746,7 @@ def main(page: ft.Page):
 
     modulos_accesibles_compactos = ft.Container(
         content=ft.Row(
-            controls=[btn_quick_calc, btn_quick_tasa, btn_quick_import, btn_quick_export, btn_quick_info],
+            controls=[btn_quick_calc, btn_quick_factura, btn_quick_tasa, btn_quick_import, btn_quick_export, btn_quick_info],
             spacing=2,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         ),
@@ -760,7 +770,7 @@ def main(page: ft.Page):
         panel_superior_colapsable.scale = 0.96 if compacto else 1.0
         panel_superior_colapsable.offset = ft.Offset(0, -0.05) if compacto else ft.Offset(0, 0)
 
-        modulos_accesibles_compactos.width = 172 if compacto else 0
+        modulos_accesibles_compactos.width = 204 if compacto else 0
         modulos_accesibles_compactos.opacity = 1.0 if compacto else 0.0
         badge_resumen_compacto.visible = compacto
 
@@ -2753,9 +2763,37 @@ def main(page: ft.Page):
             else:
                 grid_totales = ft.Row(controls=[c_venta, c_mult, c_bcv], spacing=6)
 
+            def abrir_en_formato_venezuela(ev=None):
+                comp_actual = estado_vista["compra"]
+                items_pre = [
+                    {
+                        "producto_id": it.get("producto_id"),
+                        "cantidad": it.get("cantidad", 1),
+                        "descripcion": it.get("nombre", ""),
+                        "precio_base": float(it.get("precio_venta_unit_usd") or 0.0),
+                    }
+                    for it in (comp_actual.get("items") or [])
+                ]
+                page.pop_dialog()
+                page.update()
+                abrir_modal_factura_venezuela(
+                    items_precargados=items_pre,
+                    compra_origen_id=comp_actual.get("id"),
+                )
+
             # 5. Botones de Impresión y Acciones
             fila_impresion = ft.Row(
                 controls=[
+                    ft.FilledButton(
+                        content="Factura Venezuela",
+                        icon=ft.Icons.RECEIPT_LONG_ROUNDED,
+                        bgcolor="#4F46E5",
+                        color=ft.Colors.WHITE,
+                        height=38,
+                        style=compact_btn_style,
+                        tooltip="Abrir en formato estándar de Factura de Venezuela (con datos del cliente y tabla dinámica)",
+                        on_click=abrir_en_formato_venezuela,
+                    ),
                     ft.FilledButton(
                         content="PDF / Guardar",
                         icon=ft.Icons.PICTURE_AS_PDF_ROUNDED,
@@ -3440,6 +3478,1141 @@ def main(page: ft.Page):
         page.show_dialog(dlg_calc)
 
     # =========================================================================
+    # MODAL 7: FACTURACIÓN FORMATO ESTÁNDAR DE VENEZUELA (CELDAS DINÁMICAS)
+    # =========================================================================
+    def abrir_vista_factura_emitida(factura: Dict[str, Any]):
+        """Muestra la vista previa moderna de una Factura Venezolana guardada con opciones de PDF e Impresión."""
+        p_c = pal()
+        moneda = (factura.get("moneda") or "USD").upper()
+        fmt = lambda m: database.formatear_moneda_factura(m, moneda)
+        aplica_iva = bool(factura.get("aplica_iva"))
+        es_mov = es_ancho_movil()
+
+        def cerrar_prev(ev=None):
+            page.pop_dialog()
+            page.update()
+
+        def abrir_pdf_fac(ev=None):
+            ruta = export_service.exportar_factura_vzla_pdf(factura)
+            notificar(f"Factura PDF guardada: {os.path.basename(ruta)}")
+            try:
+                if sys.platform.startswith("win"):
+                    os.startfile(ruta)
+                else:
+                    webbrowser.open(f"file://{ruta}")
+            except Exception:
+                pass
+
+        def imprimir_html_fac(ev=None):
+            ruta = export_service.exportar_factura_vzla_html(factura)
+            notificar(f"Factura lista para imprimir: {os.path.basename(ruta)}")
+            try:
+                webbrowser.open(f"file://{ruta}")
+            except Exception:
+                pass
+
+        def copiar_fac(ev=None):
+            txt = export_service.generar_texto_factura_vzla(factura)
+            copiar_texto_portapapeles(txt, f"Factura {factura.get('nro_factura')}")
+
+        def nueva_fac_blanco(ev=None):
+            page.pop_dialog()
+            page.update()
+            abrir_modal_factura_venezuela()
+
+        filas_vista = []
+        for idx_i, it in enumerate(factura.get("items") or []):
+            filas_vista.append(
+                ft.Container(
+                    content=ft.Row(
+                        controls=[
+                            ft.Container(
+                                content=ft.Text(str(it.get("cantidad", 1)), size=12, weight=ft.FontWeight.BOLD, color="#4F46E5", text_align=ft.TextAlign.CENTER),
+                                width=46 if es_mov else 64,
+                            ),
+                            ft.Text(str(it.get("descripcion", "")), size=12, weight=ft.FontWeight.W_600, color=p_c["text"], expand=True),
+                            ft.Container(
+                                content=ft.Text(fmt(it.get("precio_base", 0.0)), size=12, color=p_c["subtext"], text_align=ft.TextAlign.RIGHT),
+                                width=76 if es_mov else 100,
+                            ),
+                            ft.Container(
+                                content=ft.Text(fmt(it.get("precio_total", 0.0)), size=12, weight=ft.FontWeight.BOLD, color=p_c["text"], text_align=ft.TextAlign.RIGHT),
+                                width=82 if es_mov else 108,
+                            ),
+                        ],
+                        spacing=6,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    bgcolor=p_c["card_sec"] if idx_i % 2 == 1 else p_c["card"],
+                    padding=ft.Padding.symmetric(horizontal=8, vertical=7),
+                    border=ft.Border.only(bottom=ft.BorderSide(1, p_c["border"])),
+                )
+            )
+
+        filas_cierre = []
+        if aplica_iva:
+            filas_cierre.append(
+                ft.Row(
+                    controls=[
+                        ft.Container(expand=True),
+                        ft.Text("Subtotal (Base Imponible):", size=11, weight=ft.FontWeight.W_600, color=p_c["muted"]),
+                        ft.Container(
+                            content=ft.Text(fmt(factura.get("subtotal", 0.0)), size=12, weight=ft.FontWeight.BOLD, color=p_c["text"], text_align=ft.TextAlign.RIGHT),
+                            width=92 if es_mov else 115,
+                        ),
+                    ],
+                    spacing=8,
+                )
+            )
+            filas_cierre.append(
+                ft.Row(
+                    controls=[
+                        ft.Container(expand=True),
+                        ft.Text("IVA (16%):", size=11, weight=ft.FontWeight.BOLD, color="#4F46E5"),
+                        ft.Container(
+                            content=ft.Text("+" + fmt(factura.get("monto_iva", 0.0)), size=12, weight=ft.FontWeight.BOLD, color="#4F46E5", text_align=ft.TextAlign.RIGHT),
+                            width=92 if es_mov else 115,
+                        ),
+                    ],
+                    spacing=8,
+                )
+            )
+
+        filas_cierre.append(
+            ft.Row(
+                controls=[
+                    ft.Container(expand=True),
+                    ft.Container(
+                        content=ft.Row(
+                            controls=[
+                                ft.Text("VALOR TOTAL", size=12, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+                                ft.Text(fmt(factura.get("valor_total", 0.0)), size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+                            ],
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                            spacing=14,
+                        ),
+                        bgcolor="#059669",
+                        border_radius=10,
+                        padding=ft.Padding.symmetric(horizontal=14, vertical=9),
+                        width=215 if es_mov else 250,
+                    ),
+                ],
+            )
+        )
+
+        dlg_f = ft.AlertDialog(
+            inset_padding=ft.Padding.symmetric(horizontal=10, vertical=12),
+            title=ft.Row(
+                controls=[
+                    ft.Row(
+                        controls=[
+                            ft.Icon(ft.Icons.VERIFIED_ROUNDED, color="#4F46E5"),
+                            ft.Text(f"Factura Emitida • {factura.get('nro_factura')}", size=15, weight=ft.FontWeight.BOLD),
+                        ],
+                        spacing=8,
+                    ),
+                    ft.IconButton(icon=ft.Icons.CLOSE_ROUNDED, icon_color=p_c["muted"], on_click=cerrar_prev),
+                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            ),
+            content=ft.Container(
+                content=ft.Column(
+                    controls=[
+                        # Encabezado Empresa
+                        ft.Container(
+                            content=ft.Row(
+                                controls=[
+                                    ft.Column(
+                                        controls=[
+                                            ft.Text(factura.get("empresa_nombre", "REM"), size=20, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+                                            ft.Text("Formato Estándar de Venezuela", size=11, color="#E0E7FF"),
+                                        ],
+                                        spacing=1,
+                                        expand=True,
+                                    ),
+                                    ft.Column(
+                                        controls=[
+                                            ft.Text(f"FACTURA: {factura.get('nro_factura')}", size=11, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+                                            ft.Text(f"CONTROL: {factura.get('nro_control')}", size=10, color="#E0E7FF"),
+                                            ft.Text(f"{factura.get('fecha_emision')}", size=10, color="#E0E7FF"),
+                                        ],
+                                        spacing=1,
+                                        horizontal_alignment=ft.CrossAxisAlignment.END,
+                                    ),
+                                ],
+                                spacing=8,
+                            ),
+                            bgcolor="#4F46E5",
+                            border_radius=12,
+                            padding=12,
+                        ),
+                        # Datos del cliente
+                        ft.Container(
+                            content=ft.Column(
+                                controls=[
+                                    ft.Text("DATOS DEL CLIENTE", size=10, weight=ft.FontWeight.BOLD, color="#4F46E5"),
+                                    ft.Row(
+                                        controls=[
+                                            ft.Text(f"Nombre: {factura.get('cliente_nombre', '')}", size=12, weight=ft.FontWeight.W_600, color=p_c["text"], expand=True),
+                                            ft.Text(f"Apellido: {factura.get('cliente_apellido', '')}", size=12, weight=ft.FontWeight.W_600, color=p_c["text"], expand=True),
+                                        ],
+                                        spacing=8,
+                                    ),
+                                    ft.Text(f"Dirección corta: {factura.get('cliente_direccion', '')}", size=12, color=p_c["subtext"]),
+                                ],
+                                spacing=4,
+                            ),
+                            bgcolor="#1E1B4B" if estado["modo_oscuro"] else "#EEF2FF",
+                            border=ft.Border.all(1, "#4338CA" if estado["modo_oscuro"] else "#C7D2FE"),
+                            border_radius=10,
+                            padding=10,
+                        ),
+                        # Tabla 4 columnas
+                        ft.Container(
+                            content=ft.Column(
+                                controls=[
+                                    ft.Container(
+                                        content=ft.Row(
+                                            controls=[
+                                                ft.Container(content=ft.Text("Cant.", size=10, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, text_align=ft.TextAlign.CENTER), width=46 if es_mov else 64),
+                                                ft.Text("Descripción", size=10, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, expand=True),
+                                                ft.Container(content=ft.Text("Precio Base", size=10, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, text_align=ft.TextAlign.RIGHT), width=76 if es_mov else 100),
+                                                ft.Container(content=ft.Text("Precio Total", size=10, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, text_align=ft.TextAlign.RIGHT), width=82 if es_mov else 108),
+                                            ],
+                                            spacing=6,
+                                        ),
+                                        bgcolor="#0F172A",
+                                        padding=ft.Padding.symmetric(horizontal=8, vertical=7),
+                                        border_radius=ft.BorderRadius.only(top_left=8, top_right=8),
+                                    ),
+                                    ft.Container(
+                                        content=ft.Column(controls=filas_vista, spacing=0, scroll=ft.ScrollMode.ADAPTIVE),
+                                        height=150 if es_mov else 185,
+                                    ),
+                                ],
+                                spacing=0,
+                            ),
+                            border=ft.Border.all(1, p_c["border"]),
+                            border_radius=8,
+                        ),
+                        # Cierre debajo de Precio Total
+                        ft.Column(controls=filas_cierre, spacing=5),
+                        # Acciones de Impresión / PDF
+                        ft.Row(
+                            controls=[
+                                ft.FilledButton(
+                                    content="PDF Carta",
+                                    icon=ft.Icons.PICTURE_AS_PDF_ROUNDED,
+                                    bgcolor="#DC2626",
+                                    color=ft.Colors.WHITE,
+                                    height=38,
+                                    style=compact_btn_style,
+                                    on_click=abrir_pdf_fac,
+                                ),
+                                ft.FilledButton(
+                                    content="Imprimir Factura",
+                                    icon=ft.Icons.PRINT_ROUNDED,
+                                    bgcolor="#4F46E5",
+                                    color=ft.Colors.WHITE,
+                                    height=38,
+                                    style=compact_btn_style,
+                                    on_click=imprimir_html_fac,
+                                ),
+                                ft.FilledTonalButton(
+                                    content="Copiar",
+                                    icon=ft.Icons.CONTENT_COPY_ROUNDED,
+                                    height=38,
+                                    style=compact_btn_style,
+                                    on_click=copiar_fac,
+                                ),
+                            ],
+                            spacing=6,
+                            run_spacing=6,
+                            wrap=True,
+                            alignment=ft.MainAxisAlignment.CENTER,
+                        ),
+                        ft.Row(
+                            controls=[
+                                ft.OutlinedButton(content="Nueva Factura", icon=ft.Icons.ADD_ROUNDED, height=36, on_click=nueva_fac_blanco),
+                                ft.FilledTonalButton(content="Cerrar", icon=ft.Icons.CHECK_ROUNDED, height=36, on_click=cerrar_prev),
+                            ],
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        ),
+                    ],
+                    spacing=8,
+                    scroll=ft.ScrollMode.ADAPTIVE,
+                    tight=True,
+                ),
+                width=obtener_ancho_modal_amplio(),
+            ),
+            actions=[],
+        )
+        page.show_dialog(dlg_f)
+
+    def abrir_modal_factura_venezuela(
+        e=None,
+        items_precargados: Optional[List[Dict[str, Any]]] = None,
+        compra_origen_id: Optional[int] = None,
+    ):
+        """
+        Generador interactivo de Factura con Formato Estándar de Venezuela:
+        - Encabezado superior con Nombre de Empresa editable ('REM') + N° Factura/Control.
+        - Campos de Datos del Cliente: Nombre, Apellido y Dirección corta.
+        - Tabla dinámica de 4 columnas: Cantidad, Descripción, Precio Base y Precio Total.
+        - Cierre debajo de Precio Total: Subtotal + IVA (16%) opcional + Valor Total destacado.
+        """
+        p_col = pal()
+        es_mov = es_ancho_movil()
+        correlativos = database.obtener_siguiente_correlativo_factura_vzla()
+
+        estado_fac = {
+            "tab": "nueva",
+            "moneda": "USD",
+            "aplica_iva": True,
+            "descontar_stock": False,
+            "mostrar_buscador_inv": False,
+            "filtro_inv": "",
+            "filas": [],  # lista de dicts con controles por fila dinámica
+        }
+
+        def cerrar_modal_fac(ev=None):
+            page.pop_dialog()
+            page.update()
+
+        def parse_num_seguro(val: Optional[str], defecto: float = 0.0) -> float:
+            if not val:
+                return defecto
+            limpio = str(val).strip().replace("$", "").replace("Bs.", "").replace(" ", "").replace(",", ".")
+            try:
+                return max(0.0, float(limpio))
+            except ValueError:
+                return defecto
+
+        def fmt_mon(monto: float) -> str:
+            return database.formatear_moneda_factura(monto, estado_fac["moneda"])
+
+        # Controles de cabecera y cliente
+        in_empresa = ft.TextField(
+            value=database.obtener_nombre_empresa(),
+            label="Nombre de la Empresa",
+            text_size=15,
+            text_style=ft.TextStyle(weight=ft.FontWeight.BOLD, color=p_col["text"]),
+            border_radius=10,
+            border_color="#818CF8",
+            focused_border_color="#4F46E5",
+            bgcolor=p_col["card"],
+            content_padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+            height=44,
+            expand=True,
+            tooltip="Nombre de la empresa que aparecerá en la parte superior de la factura",
+        )
+
+        in_cli_nombre = ft.TextField(
+            label="Nombre *",
+            hint_text="Ej. Carlos",
+            text_size=13,
+            border_radius=9,
+            border_color="#A5B4FC" if not estado["modo_oscuro"] else p_col["border"],
+            focused_border_color="#4F46E5",
+            bgcolor=p_col["card"],
+            content_padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            height=42,
+            expand=True,
+        )
+        in_cli_apellido = ft.TextField(
+            label="Apellido *",
+            hint_text="Ej. Rodríguez",
+            text_size=13,
+            border_radius=9,
+            border_color="#A5B4FC" if not estado["modo_oscuro"] else p_col["border"],
+            focused_border_color="#4F46E5",
+            bgcolor=p_col["card"],
+            content_padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            height=42,
+            expand=True,
+        )
+        in_cli_direccion = ft.TextField(
+            label="Dirección corta *",
+            hint_text="Ej. Av. Bolívar, Centro, Caracas",
+            text_size=13,
+            border_radius=9,
+            border_color="#A5B4FC" if not estado["modo_oscuro"] else p_col["border"],
+            focused_border_color="#4F46E5",
+            bgcolor=p_col["card"],
+            content_padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            height=42,
+            expand=True,
+        )
+
+        # Controles de Cierre debajo de Precio Total
+        txt_cierre_subtotal = ft.Text("$0.00", size=12, weight=ft.FontWeight.BOLD, color=p_col["text"], text_align=ft.TextAlign.RIGHT)
+        txt_cierre_iva = ft.Text("+$0.00", size=12, weight=ft.FontWeight.BOLD, color="#4F46E5", text_align=ft.TextAlign.RIGHT)
+        txt_cierre_valor_total = ft.Text("$0.00", size=15, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, text_align=ft.TextAlign.RIGHT)
+        txt_ref_bcv_pie = ft.Text("", size=10, color=p_col["muted"])
+
+        fila_ui_subtotal = ft.Row(
+            controls=[
+                ft.Container(expand=True),
+                ft.Text("Subtotal:", size=11, weight=ft.FontWeight.W_600, color=p_col["muted"]),
+                ft.Container(content=txt_cierre_subtotal, width=92 if es_mov else 118),
+            ],
+            spacing=8,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+        fila_ui_iva = ft.Row(
+            controls=[
+                ft.Container(expand=True),
+                ft.Text("IVA (16%):", size=11, weight=ft.FontWeight.BOLD, color="#4F46E5"),
+                ft.Container(content=txt_cierre_iva, width=92 if es_mov else 118),
+            ],
+            spacing=8,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+        fila_ui_valor_total = ft.Row(
+            controls=[
+                ft.Container(expand=True),
+                ft.Container(
+                    content=ft.Row(
+                        controls=[
+                            ft.Text("VALOR TOTAL", size=11, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+                            txt_cierre_valor_total,
+                        ],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        spacing=10,
+                    ),
+                    bgcolor="#059669",
+                    border_radius=10,
+                    padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+                    width=210 if es_mov else 246,
+                ),
+            ],
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+
+        col_filas_dinamicas = ft.Column(spacing=4, scroll=ft.ScrollMode.ADAPTIVE)
+
+        def recalcular_totales_en_vivo():
+            items_raw = []
+            for f_obj in estado_fac["filas"]:
+                c_num = parse_num_seguro(f_obj["in_cant"].value, 0.0)
+                b_num = parse_num_seguro(f_obj["in_base"].value, 0.0)
+                tot_fila = round(c_num * b_num, 2)
+                f_obj["txt_total"].value = fmt_mon(tot_fila)
+                items_raw.append({
+                    "producto_id": f_obj.get("producto_id"),
+                    "cantidad": c_num,
+                    "descripcion": f_obj["in_desc"].value or "",
+                    "precio_base": b_num,
+                })
+
+            res_t = database.calcular_totales_factura_vzla(items_raw, aplica_iva=estado_fac["aplica_iva"])
+            fila_ui_subtotal.visible = estado_fac["aplica_iva"]
+            fila_ui_iva.visible = estado_fac["aplica_iva"]
+            txt_cierre_subtotal.value = fmt_mon(res_t["subtotal"])
+            txt_cierre_iva.value = "+" + fmt_mon(res_t["monto_iva"])
+            txt_cierre_valor_total.value = fmt_mon(res_t["valor_total"])
+
+            t_bcv = estado["tasa_bcv"]
+            if t_bcv > 0:
+                if estado_fac["moneda"] == "USD":
+                    txt_ref_bcv_pie.value = f"Ref. BCV ({database.formatear_bs(t_bcv)}): {database.formatear_bs(res_t['valor_total'] * t_bcv)}"
+                else:
+                    txt_ref_bcv_pie.value = f"Ref. BCV ({database.formatear_bs(t_bcv)}): {database.formatear_usd(res_t['valor_total'] / t_bcv)}"
+            return res_t
+
+        def eliminar_fila_dinamica(fila_ref: Dict[str, Any]):
+            if len(estado_fac["filas"]) <= 1:
+                fila_ref["producto_id"] = None
+                fila_ref["in_cant"].value = "1"
+                fila_ref["in_desc"].value = ""
+                fila_ref["in_base"].value = "0.00"
+            else:
+                estado_fac["filas"] = [x for x in estado_fac["filas"] if x is not fila_ref]
+                col_filas_dinamicas.controls = [x["contenedor"] for x in estado_fac["filas"]]
+            recalcular_totales_en_vivo()
+            page.update()
+
+        def agregar_fila_dinamica(
+            cantidad_ini: Any = 1,
+            descripcion_ini: str = "",
+            precio_base_ini: float = 0.0,
+            producto_id: Optional[int] = None,
+            actualizar: bool = True,
+        ):
+            p_c = pal()
+            fila_dict: Dict[str, Any] = {"producto_id": producto_id}
+
+            def al_editar_celda(ev=None):
+                recalcular_totales_en_vivo()
+                page.update()
+
+            in_c = ft.TextField(
+                value=str(cantidad_ini),
+                keyboard_type=ft.KeyboardType.NUMBER,
+                text_align=ft.TextAlign.CENTER,
+                text_size=12,
+                border_radius=6,
+                border_color=p_c["border"],
+                focused_border_color="#4F46E5",
+                bgcolor=p_c["card"],
+                content_padding=ft.Padding.symmetric(horizontal=4, vertical=6),
+                height=34,
+                width=48 if es_mov else 62,
+                on_change=al_editar_celda,
+            )
+            in_d = ft.TextField(
+                value=descripcion_ini,
+                hint_text="Descripción del ítem...",
+                text_size=12,
+                border_radius=6,
+                border_color=p_c["border"],
+                focused_border_color="#4F46E5",
+                bgcolor=p_c["card"],
+                content_padding=ft.Padding.symmetric(horizontal=8, vertical=6),
+                height=34,
+                expand=True,
+            )
+            in_b = ft.TextField(
+                value=f"{float(precio_base_ini):.2f}" if float(precio_base_ini) > 0 else "",
+                hint_text="0.00",
+                keyboard_type=ft.KeyboardType.NUMBER,
+                text_align=ft.TextAlign.RIGHT,
+                text_size=12,
+                border_radius=6,
+                border_color=p_c["border"],
+                focused_border_color="#4F46E5",
+                bgcolor=p_c["card"],
+                content_padding=ft.Padding.symmetric(horizontal=6, vertical=6),
+                height=34,
+                width=72 if es_mov else 96,
+                on_change=al_editar_celda,
+            )
+            txt_t = ft.Text(
+                fmt_mon(float(cantidad_ini or 0) * float(precio_base_ini or 0)),
+                size=12,
+                weight=ft.FontWeight.BOLD,
+                color=p_c["text"],
+                text_align=ft.TextAlign.RIGHT,
+            )
+            btn_quitar = ft.IconButton(
+                icon=ft.Icons.CLOSE_ROUNDED,
+                icon_color="#DC2626",
+                icon_size=16,
+                width=24,
+                height=24,
+                padding=0,
+                tooltip="Quitar esta fila",
+                on_click=lambda ev, fr=fila_dict: eliminar_fila_dinamica(fr),
+            )
+
+            cont_fila = ft.Container(
+                content=ft.Row(
+                    controls=[
+                        in_c,
+                        in_d,
+                        in_b,
+                        ft.Container(content=txt_t, width=78 if es_mov else 104),
+                        btn_quitar,
+                    ],
+                    spacing=5,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+                bgcolor=p_c["card_sec"],
+                border=ft.Border.all(1, p_c["border"]),
+                border_radius=8,
+                padding=ft.Padding.symmetric(horizontal=6, vertical=4),
+            )
+
+            fila_dict.update({
+                "in_cant": in_c,
+                "in_desc": in_d,
+                "in_base": in_b,
+                "txt_total": txt_t,
+                "contenedor": cont_fila,
+            })
+            estado_fac["filas"].append(fila_dict)
+            col_filas_dinamicas.controls = [x["contenedor"] for x in estado_fac["filas"]]
+            recalcular_totales_en_vivo()
+            if actualizar:
+                page.update()
+
+        # Inicializar filas (desde compra del carrito o 2 filas limpias listas para escribir)
+        if items_precargados:
+            for it_p in items_precargados:
+                agregar_fila_dinamica(
+                    cantidad_ini=it_p.get("cantidad", 1),
+                    descripcion_ini=str(it_p.get("descripcion") or ""),
+                    precio_base_ini=float(it_p.get("precio_base") or 0.0),
+                    producto_id=it_p.get("producto_id"),
+                    actualizar=False,
+                )
+        else:
+            agregar_fila_dinamica(1, "", 0.0, actualizar=False)
+
+        # Buscador rápido desplegable para insertar artículos desde el inventario REM
+        col_resultados_inv_fac = ft.Column(spacing=4, scroll=ft.ScrollMode.ADAPTIVE)
+        in_buscar_inv_fac = ft.TextField(
+            hint_text="Filtrar inventario por nombre o SKU para insertar fila...",
+            prefix_icon=ft.Icons.SEARCH_ROUNDED,
+            text_size=12,
+            height=36,
+            border_radius=8,
+            content_padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+            expand=True,
+        )
+        panel_selector_inv = ft.Container(
+            content=ft.Column(
+                controls=[
+                    in_buscar_inv_fac,
+                    ft.Container(content=col_resultados_inv_fac, height=115),
+                ],
+                spacing=4,
+            ),
+            bgcolor="#EEF2FF" if not estado["modo_oscuro"] else "#1E1B4B",
+            border=ft.Border.all(1, "#818CF8"),
+            border_radius=10,
+            padding=8,
+            visible=False,
+        )
+
+        def insertar_producto_en_tabla(p_inv: Dict[str, Any]):
+            calc_p = database.calcular_precios_producto(p_inv, estado["tasa_bcv"], estado["tasa_reposicion"])
+            precio_u = float(calc_p["precio_base"] or 0.0)
+            if estado_fac["moneda"] == "BS":
+                precio_u = round(precio_u * estado["tasa_bcv"], 2)
+
+            # Si la primera fila está completamente vacía, reutilizarla amablemente
+            if (
+                len(estado_fac["filas"]) == 1
+                and not (estado_fac["filas"][0]["in_desc"].value or "").strip()
+                and parse_num_seguro(estado_fac["filas"][0]["in_base"].value, 0.0) == 0.0
+            ):
+                f0 = estado_fac["filas"][0]
+                f0["producto_id"] = p_inv["id"]
+                f0["in_cant"].value = "1"
+                f0["in_desc"].value = p_inv["nombre"]
+                f0["in_base"].value = f"{precio_u:.2f}"
+                recalcular_totales_en_vivo()
+                page.update()
+            else:
+                agregar_fila_dinamica(1, p_inv["nombre"], precio_u, producto_id=p_inv["id"], actualizar=True)
+
+        def poblar_selector_inv():
+            p_c = pal()
+            prods = database.obtener_productos(filtro=estado_fac["filtro_inv"], solo_stock=True)[:18]
+            filas_s = []
+            for p_i in prods:
+                c_i = database.calcular_precios_producto(p_i, estado["tasa_bcv"], estado["tasa_reposicion"])
+                if not c_i["tiene_precio"]:
+                    continue
+                filas_s.append(
+                    ft.Container(
+                        content=ft.Row(
+                            controls=[
+                                ft.Text(f"[{p_i['sku']}] {p_i['nombre']}", size=11, weight=ft.FontWeight.W_600, color=p_c["text"], expand=True),
+                                ft.Text(c_i["precio_base_str"], size=11, weight=ft.FontWeight.BOLD, color="#4F46E5"),
+                                ft.Icon(ft.Icons.ADD_CIRCLE_ROUNDED, color="#059669", size=18),
+                            ],
+                            spacing=6,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        ),
+                        bgcolor=p_c["card"],
+                        border_radius=6,
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=5),
+                        ink=True,
+                        on_click=lambda ev, prod_sel=p_i: insertar_producto_en_tabla(prod_sel),
+                    )
+                )
+            if not filas_s:
+                filas_s.append(ft.Text("Sin coincidencias con stock.", size=11, color=p_c["muted"]))
+            col_resultados_inv_fac.controls = filas_s
+
+        def toggle_buscador_inv(ev=None):
+            estado_fac["mostrar_buscador_inv"] = not estado_fac["mostrar_buscador_inv"]
+            panel_selector_inv.visible = estado_fac["mostrar_buscador_inv"]
+            if estado_fac["mostrar_buscador_inv"]:
+                poblar_selector_inv()
+            page.update()
+
+        def on_cambio_filtro_inv(ev):
+            estado_fac["filtro_inv"] = in_buscar_inv_fac.value or ""
+            poblar_selector_inv()
+            page.update()
+
+        in_buscar_inv_fac.on_change = on_cambio_filtro_inv
+
+        def cambiar_moneda_factura(nueva_mon: str):
+            if estado_fac["moneda"] == nueva_mon:
+                return
+            t_bcv = estado["tasa_bcv"] if estado["tasa_bcv"] > 0 else 1.0
+            for f_obj in estado_fac["filas"]:
+                val_actual = parse_num_seguro(f_obj["in_base"].value, 0.0)
+                if val_actual > 0:
+                    conv = (val_actual * t_bcv) if nueva_mon == "BS" else (val_actual / t_bcv)
+                    f_obj["in_base"].value = f"{conv:.2f}"
+            estado_fac["moneda"] = nueva_mon
+            actualizar_pills_moneda()
+            recalcular_totales_en_vivo()
+            page.update()
+
+        pill_usd = ft.Container(
+            content=ft.Text("USD ($)", size=11, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+            bgcolor="#4F46E5",
+            border_radius=8,
+            padding=ft.Padding.symmetric(horizontal=10, vertical=5),
+            ink=True,
+            tooltip="Expresar precios de la factura en Dólares ($)",
+            on_click=lambda ev: cambiar_moneda_factura("USD"),
+        )
+        pill_bs = ft.Container(
+            content=ft.Text("Bs. (BCV)", size=11, weight=ft.FontWeight.BOLD, color=p_col["subtext"]),
+            bgcolor=p_col["card_sec"],
+            border=ft.Border.all(1, p_col["border"]),
+            border_radius=8,
+            padding=ft.Padding.symmetric(horizontal=10, vertical=5),
+            ink=True,
+            tooltip="Convertir y expresar precios de la factura en Bolívares a tasa BCV",
+            on_click=lambda ev: cambiar_moneda_factura("BS"),
+        )
+
+        def actualizar_pills_moneda():
+            p_c = pal()
+            es_usd = (estado_fac["moneda"] == "USD")
+            pill_usd.bgcolor = "#4F46E5" if es_usd else p_c["card_sec"]
+            pill_usd.content.color = ft.Colors.WHITE if es_usd else p_c["subtext"]
+            pill_usd.border = None if es_usd else ft.Border.all(1, p_c["border"])
+
+            pill_bs.bgcolor = "#4F46E5" if not es_usd else p_c["card_sec"]
+            pill_bs.content.color = ft.Colors.WHITE if not es_usd else p_c["subtext"]
+            pill_bs.border = None if not es_usd else ft.Border.all(1, p_c["border"])
+
+        sw_iva = ft.Switch(
+            value=True,
+            active_color="#4F46E5",
+            tooltip="Mostrar u ocultar el desglose de Subtotal + IVA (16%) antes del Valor Total",
+            on_change=lambda ev: (
+                estado_fac.__setitem__("aplica_iva", bool(sw_iva.value)),
+                recalcular_totales_en_vivo(),
+                page.update(),
+            ),
+        )
+
+        sw_descontar = ft.Switch(
+            value=False,
+            active_color="#059669",
+            visible=(compra_origen_id is None),
+            tooltip="Si se activa, descuenta las cantidades facturadas de los productos vinculados al inventario",
+            on_change=lambda ev: estado_fac.__setitem__("descontar_stock", bool(sw_descontar.value)),
+        )
+
+        def guardar_y_procesar_factura(accion_posterior: str = "vista"):
+            items_guardar = []
+            for f_obj in estado_fac["filas"]:
+                desc_v = (f_obj["in_desc"].value or "").strip()
+                cant_v = parse_num_seguro(f_obj["in_cant"].value, 0.0)
+                base_v = parse_num_seguro(f_obj["in_base"].value, 0.0)
+                if desc_v and cant_v > 0:
+                    items_guardar.append({
+                        "producto_id": f_obj.get("producto_id"),
+                        "cantidad": cant_v,
+                        "descripcion": desc_v,
+                        "precio_base": base_v,
+                    })
+
+            if not items_guardar:
+                notificar("Completa al menos un producto en la tabla (Cantidad > 0 y Descripción).", es_error=True)
+                return
+
+            nom_c = (in_cli_nombre.value or "").strip()
+            ape_c = (in_cli_apellido.value or "").strip()
+            dir_c = (in_cli_direccion.value or "").strip()
+            if not nom_c:
+                notificar("Ingresa el nombre del cliente en el encabezado.", es_error=True)
+                return
+
+            res_g = database.guardar_factura_vzla(
+                empresa_nombre=in_empresa.value or "REM",
+                cliente_nombre=nom_c,
+                cliente_apellido=ape_c or "-",
+                cliente_direccion=dir_c or "Venezuela",
+                items=items_guardar,
+                aplica_iva=estado_fac["aplica_iva"],
+                moneda=estado_fac["moneda"],
+                tasa_bcv=estado["tasa_bcv"],
+                compra_id=compra_origen_id,
+                descontar_stock=bool(estado_fac["descontar_stock"] and compra_origen_id is None),
+            )
+            if not res_g.get("exito") or not res_g.get("factura"):
+                notificar(res_g.get("mensaje") or "Error al generar la factura.", es_error=True)
+                return
+
+            fac_creada = res_g["factura"]
+            if estado_fac["descontar_stock"] and compra_origen_id is None:
+                actualizar_kpis()
+                recargar_datos_y_renderizar(actualizar_ui=False)
+
+            page.pop_dialog()
+            page.update()
+
+            if accion_posterior == "pdf":
+                ruta_p = export_service.exportar_factura_vzla_pdf(fac_creada)
+                notificar(f"Factura {fac_creada['nro_factura']} guardada en PDF.")
+                try:
+                    if sys.platform.startswith("win"):
+                        os.startfile(ruta_p)
+                    else:
+                        webbrowser.open(f"file://{ruta_p}")
+                except Exception:
+                    pass
+            elif accion_posterior == "html":
+                ruta_h = export_service.exportar_factura_vzla_html(fac_creada)
+                notificar(f"Factura {fac_creada['nro_factura']} abierta para imprimir.")
+                try:
+                    webbrowser.open(f"file://{ruta_h}")
+                except Exception:
+                    pass
+            else:
+                notificar(f"Factura {fac_creada['nro_factura']} generada con éxito.")
+
+            abrir_vista_factura_emitida(fac_creada)
+
+        cuerpo_tabs_fac = ft.Column(spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+
+        def abrir_factura_guardada(fac_id: int):
+            det = database.obtener_factura_vzla_detalle(fac_id)
+            if not det:
+                return
+            page.pop_dialog()
+            page.update()
+            abrir_vista_factura_emitida(det)
+
+        def cambiar_tab_fac(tab_destino: str):
+            estado_fac["tab"] = tab_destino
+            render_cuerpo_facturacion()
+            page.update()
+
+        def render_cuerpo_facturacion():
+            p_c = pal()
+            es_nueva = (estado_fac["tab"] == "nueva")
+            hist_facs = database.obtener_historial_facturas_vzla(limite=60)
+
+            nav_tabs = ft.Row(
+                controls=[
+                    ft.Container(
+                        content=ft.Row(
+                            controls=[
+                                ft.Icon(ft.Icons.NOTE_ADD_ROUNDED, size=16, color=ft.Colors.WHITE if es_nueva else p_c["subtext"]),
+                                ft.Text("Nueva Factura", size=12, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE if es_nueva else p_c["subtext"]),
+                            ],
+                            spacing=6,
+                            alignment=ft.MainAxisAlignment.CENTER,
+                        ),
+                        bgcolor="#4F46E5" if es_nueva else p_c["card_sec"],
+                        border=ft.Border.all(1, "#4F46E5" if es_nueva else p_c["border"]),
+                        border_radius=8,
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=7),
+                        expand=True,
+                        ink=True,
+                        on_click=lambda ev: cambiar_tab_fac("nueva"),
+                    ),
+                    ft.Container(
+                        content=ft.Row(
+                            controls=[
+                                ft.Icon(ft.Icons.FOLDER_SPECIAL_ROUNDED, size=16, color=ft.Colors.WHITE if not es_nueva else p_c["subtext"]),
+                                ft.Text(f"Emitidas ({len(hist_facs)})", size=12, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE if not es_nueva else p_c["subtext"]),
+                            ],
+                            spacing=6,
+                            alignment=ft.MainAxisAlignment.CENTER,
+                        ),
+                        bgcolor="#0284C7" if not es_nueva else p_c["card_sec"],
+                        border=ft.Border.all(1, "#0284C7" if not es_nueva else p_c["border"]),
+                        border_radius=8,
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=7),
+                        expand=True,
+                        ink=True,
+                        on_click=lambda ev: cambiar_tab_fac("emitidas"),
+                    ),
+                ],
+                spacing=6,
+            )
+
+            if es_nueva:
+                recalcular_totales_en_vivo()
+
+                # 1. ENCABEZADO: Empresa arriba + Datos del cliente debajo
+                bloque_encabezado = ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            ft.Row(
+                                controls=[
+                                    in_empresa,
+                                    ft.Container(
+                                        content=ft.Column(
+                                            controls=[
+                                                ft.Text(correlativos["nro_factura"], size=11, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+                                                ft.Text(f"Ctrl: {correlativos['nro_control']}", size=9, color="#E0E7FF"),
+                                            ],
+                                            spacing=1,
+                                            horizontal_alignment=ft.CrossAxisAlignment.END,
+                                        ),
+                                        bgcolor="#4F46E5",
+                                        border_radius=8,
+                                        padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+                                    ),
+                                ],
+                                spacing=8,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            ),
+                            ft.Text("DATOS DEL CLIENTE", size=10, weight=ft.FontWeight.BOLD, color="#4F46E5"),
+                            ft.Row(controls=[in_cli_nombre, in_cli_apellido], spacing=6),
+                            ft.Row(controls=[in_cli_direccion], spacing=6),
+                        ],
+                        spacing=7,
+                    ),
+                    bgcolor="#1E1B4B" if estado["modo_oscuro"] else "#EEF2FF",
+                    border=ft.Border.all(1, "#4338CA" if estado["modo_oscuro"] else "#C7D2FE"),
+                    border_radius=12,
+                    padding=10,
+                )
+
+                # 2. TABLA DE PRODUCTOS DINÁMICA (Cantidad | Descripción | Precio Base | Precio Total)
+                barra_herramientas_tabla = ft.Row(
+                    controls=[
+                        ft.Row(
+                            controls=[
+                                ft.FilledTonalButton(
+                                    content="+ Agregar Ítem",
+                                    icon=ft.Icons.ADD_ROUNDED,
+                                    height=30,
+                                    style=compact_btn_style,
+                                    tooltip="Agregar una nueva fila vacía a la factura",
+                                    on_click=lambda ev: agregar_fila_dinamica(1, "", 0.0, actualizar=True),
+                                ),
+                                ft.FilledTonalButton(
+                                    content="+ Del Inventario",
+                                    icon=ft.Icons.INVENTORY_2_OUTLINED,
+                                    height=30,
+                                    style=compact_btn_style,
+                                    tooltip="Elegir productos existentes del inventario REM",
+                                    on_click=toggle_buscador_inv,
+                                ),
+                            ],
+                            spacing=5,
+                            wrap=True,
+                        ),
+                        ft.Row(controls=[pill_usd, pill_bs], spacing=4),
+                    ],
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    wrap=True,
+                )
+
+                encabezado_columnas = ft.Container(
+                    content=ft.Row(
+                        controls=[
+                            ft.Container(content=ft.Text("Cantidad", size=10, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, text_align=ft.TextAlign.CENTER), width=48 if es_mov else 62),
+                            ft.Text("Descripción", size=10, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, expand=True),
+                            ft.Container(content=ft.Text("Precio Base", size=10, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, text_align=ft.TextAlign.RIGHT), width=72 if es_mov else 96),
+                            ft.Container(content=ft.Text("Precio Total", size=10, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, text_align=ft.TextAlign.RIGHT), width=78 if es_mov else 104),
+                            ft.Container(width=24),
+                        ],
+                        spacing=5,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    bgcolor="#0F172A",
+                    border_radius=ft.BorderRadius.only(top_left=8, top_right=8),
+                    padding=ft.Padding.symmetric(horizontal=6, vertical=7),
+                )
+
+                bloque_tabla = ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            encabezado_columnas,
+                            ft.Container(
+                                content=col_filas_dinamicas,
+                                height=135 if es_mov else 160,
+                                padding=4,
+                            ),
+                        ],
+                        spacing=0,
+                    ),
+                    border=ft.Border.all(1, p_c["border"]),
+                    border_radius=8,
+                    bgcolor=p_c["card"],
+                )
+
+                # 3. CIERRE: Opciones + Fila Valor Total debajo de Precio Total
+                controles_switches = [
+                    ft.Row(
+                        controls=[sw_iva, ft.Text("Desglosar Subtotal + IVA (16%)", size=11, weight=ft.FontWeight.W_600, color=p_c["subtext"])],
+                        spacing=4,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    )
+                ]
+                if compra_origen_id is None:
+                    controles_switches.append(
+                        ft.Row(
+                            controls=[sw_descontar, ft.Text("Descontar ítems del inventario", size=11, color=p_c["muted"])],
+                            spacing=4,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        )
+                    )
+
+                bloque_cierre = ft.Column(
+                    controls=[
+                        ft.Row(
+                            controls=controles_switches,
+                            spacing=12,
+                            wrap=True,
+                        ),
+                        fila_ui_subtotal,
+                        fila_ui_iva,
+                        fila_ui_valor_total,
+                        ft.Row(controls=[txt_ref_bcv_pie], alignment=ft.MainAxisAlignment.END),
+                    ],
+                    spacing=4,
+                )
+
+                fila_botones_guardar = ft.Row(
+                    controls=[
+                        ft.FilledButton(
+                            content="Generar PDF",
+                            icon=ft.Icons.PICTURE_AS_PDF_ROUNDED,
+                            bgcolor="#DC2626",
+                            color=ft.Colors.WHITE,
+                            height=40,
+                            style=compact_btn_style,
+                            tooltip="Guardar factura y generar PDF vertical formato Carta",
+                            on_click=lambda ev: guardar_y_procesar_factura("pdf"),
+                        ),
+                        ft.FilledButton(
+                            content="Imprimir HTML",
+                            icon=ft.Icons.PRINT_ROUNDED,
+                            bgcolor="#4F46E5",
+                            color=ft.Colors.WHITE,
+                            height=40,
+                            style=compact_btn_style,
+                            tooltip="Guardar factura y abrir vista moderna lista para imprimir",
+                            on_click=lambda ev: guardar_y_procesar_factura("html"),
+                        ),
+                        ft.FilledButton(
+                            content="Guardar Factura",
+                            icon=ft.Icons.CHECK_CIRCLE_ROUNDED,
+                            bgcolor="#059669",
+                            color=ft.Colors.WHITE,
+                            height=40,
+                            style=compact_btn_style,
+                            tooltip="Guardar y visualizar factura emitida",
+                            on_click=lambda ev: guardar_y_procesar_factura("vista"),
+                        ),
+                    ],
+                    spacing=6,
+                    run_spacing=6,
+                    wrap=True,
+                    alignment=ft.MainAxisAlignment.CENTER,
+                )
+
+                cuerpo_tabs_fac.controls = [
+                    nav_tabs,
+                    bloque_encabezado,
+                    barra_herramientas_tabla,
+                    panel_selector_inv,
+                    bloque_tabla,
+                    bloque_cierre,
+                    fila_botones_guardar,
+                ]
+            else:
+                tarjetas_f = []
+                for hf in hist_facs:
+                    mon_h = (hf.get("moneda") or "USD").upper()
+                    tot_h = database.formatear_moneda_factura(hf.get("valor_total", 0.0), mon_h)
+                    tarjetas_f.append(
+                        ft.Container(
+                            content=ft.Row(
+                                controls=[
+                                    ft.Icon(ft.Icons.RECEIPT_LONG_ROUNDED, color="#4F46E5", size=24),
+                                    ft.Column(
+                                        controls=[
+                                            ft.Text(
+                                                f"{hf['nro_factura']} • {hf['cliente_nombre']} {hf['cliente_apellido']}",
+                                                size=12,
+                                                weight=ft.FontWeight.BOLD,
+                                                color=p_c["text"],
+                                            ),
+                                            ft.Text(
+                                                f"{hf['fecha_emision']} • Dir.: {hf['cliente_direccion']}",
+                                                size=10,
+                                                color=p_c["muted"],
+                                            ),
+                                        ],
+                                        spacing=1,
+                                        expand=True,
+                                    ),
+                                    ft.Text(tot_h, size=13, weight=ft.FontWeight.BOLD, color="#059669"),
+                                ],
+                                spacing=8,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            ),
+                            bgcolor=p_c["card_sec"],
+                            border=ft.Border.all(1, p_c["border"]),
+                            border_radius=10,
+                            padding=10,
+                            ink=True,
+                            on_click=lambda ev, _fid=hf["id"]: abrir_factura_guardada(_fid),
+                        )
+                    )
+                if not tarjetas_f:
+                    tarjetas_f.append(
+                        ft.Container(
+                            content=ft.Text("Aún no se han emitido facturas venezolanas.", size=12, color=p_c["muted"]),
+                            padding=24,
+                            alignment=ft.Alignment.CENTER,
+                        )
+                    )
+                cuerpo_tabs_fac.controls = [
+                    nav_tabs,
+                    ft.Container(
+                        content=ft.Column(controls=tarjetas_f, spacing=6, scroll=ft.ScrollMode.ADAPTIVE),
+                        height=380 if es_mov else 430,
+                    ),
+                ]
+
+        render_cuerpo_facturacion()
+
+        dlg_vzla = ft.AlertDialog(
+            inset_padding=ft.Padding.symmetric(horizontal=10, vertical=10),
+            title=ft.Row(
+                controls=[
+                    ft.Row(
+                        controls=[
+                            ft.Icon(ft.Icons.RECEIPT_LONG_ROUNDED, color="#4F46E5"),
+                            ft.Text("Factura Estándar de Venezuela", size=16, weight=ft.FontWeight.BOLD),
+                        ],
+                        spacing=8,
+                    ),
+                    ft.IconButton(
+                        icon=ft.Icons.CLOSE_ROUNDED,
+                        icon_color=p_col["muted"],
+                        tooltip="Cerrar módulo de Facturación",
+                        on_click=cerrar_modal_fac,
+                    ),
+                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            ),
+            content=ft.Container(
+                content=ft.Column(
+                    controls=[cuerpo_tabs_fac],
+                    scroll=ft.ScrollMode.ADAPTIVE,
+                    tight=True,
+                ),
+                width=obtener_ancho_modal_amplio(),
+            ),
+            actions=[],
+        )
+        page.show_dialog(dlg_vzla)
+
+    # =========================================================================
     # CAMBIO DE TEMA ADAPTABLE (CLARO / OSCURO MATERIAL 3)
     # =========================================================================
     def alternar_tema(e=None):
@@ -3456,6 +4629,7 @@ def main(page: ft.Page):
         btn_toggle_compacto_box.bgcolor = p_col["card"]
         btn_toggle_compacto_box.border = ft.Border.all(1, p_col["border"])
         btn_quick_calc.icon_color = "#10B981" if estado["modo_oscuro"] else "#059669"
+        btn_quick_factura.icon_color = "#818CF8" if estado["modo_oscuro"] else "#4F46E5"
         btn_quick_tasa.icon_color = p_col["mult_box_txt"]
         btn_quick_import.icon_color = p_col["accent"]
         btn_quick_export.icon_color = p_col["subtext"]
@@ -3559,6 +4733,17 @@ def main(page: ft.Page):
     )
     estado["btn_calculadora_ref"] = btn_calculadora
 
+    btn_facturacion = ft.FilledButton(
+        content="Facturación",
+        icon=ft.Icons.RECEIPT_LONG_ROUNDED,
+        bgcolor="#4F46E5",
+        color=ft.Colors.WHITE,
+        height=30,
+        style=compact_btn_style,
+        tooltip="Generar Factura con formato estándar de Venezuela (datos del cliente, celdas dinámicas y Valor Total)",
+        on_click=lambda e: abrir_modal_factura_venezuela(e),
+    )
+
     barra_superior = ft.Row(
         controls=[
             ft.Row(controls=[icono_app, txt_titulo_app], spacing=6),
@@ -3566,6 +4751,7 @@ def main(page: ft.Page):
                 controls=[
                     btn_tema,
                     btn_calculadora,
+                    btn_facturacion,
                     btn_editar_tasas,
                     btn_importar,
                     btn_exportar,
