@@ -504,3 +504,382 @@ def generar_resumen_texto(
             precio_txt = "Sin precio"
         lineas.append(f"• [{p['sku']}] {p['nombre']} | Stock: {cant} | {precio_txt}")
     return "\n".join(lineas)
+
+
+# =========================================================================
+# EXPORTACIÓN E IMPRESIÓN DE TICKET DE COMPRA Y FACTURA FISCAL (+16% POR PRODUCTO)
+# =========================================================================
+def exportar_compra_pdf(compra: Dict[str, Any], modo_fiscal: bool = False) -> str:
+    """
+    Genera un PDF 1.4 profesional (100% Python puro, compatible con Android APK y PC)
+    para el Ticket de Compra o la Factura Fiscal (+16% aplicado a cada producto).
+    """
+    export_dir = get_export_dir()
+    es_fisc = bool(modo_fiscal or compra.get("es_fiscal"))
+    if not modo_fiscal:
+        es_fisc = False
+
+    codigo_doc = (compra.get("nro_factura_fiscal") or compra.get("codigo_ticket") or "COMPRA") if es_fisc else (compra.get("codigo_ticket") or "TICKET")
+    prefijo_archivo = "Factura_Fiscal" if es_fisc else "Ticket_Compra"
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    pdf_path = os.path.join(export_dir, f"{prefijo_archivo}_{codigo_doc}_{timestamp}.pdf")
+
+    def esc_pdf(texto: str) -> str:
+        limpio = str(texto).encode("latin-1", errors="replace").decode("latin-1")
+        return limpio.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+    items = compra.get("items") or []
+    filas_por_pagina = 24
+    paginas_datos = [items[i:i + filas_por_pagina] for i in range(0, max(1, len(items)), filas_por_pagina)]
+
+    objetos_pdf = []
+
+    def agregar_objeto(contenido_bytes: bytes) -> int:
+        objetos_pdf.append(contenido_bytes)
+        return len(objetos_pdf)
+
+    agregar_objeto(b"")  # 1: Catalog
+    agregar_objeto(b"")  # 2: Pages
+    font_reg_id = agregar_objeto(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+    font_bold_id = agregar_objeto(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>")
+
+    page_ids = []
+    num_paginas = len(paginas_datos)
+    titulo_doc = f"FACTURA FISCAL (+16% POR PRODUCTO) - {codigo_doc}" if es_fisc else f"TICKET DE COMPRA - {codigo_doc}"
+    fecha_doc = (compra.get("fecha_fiscal") or compra.get("fecha_hora") or "") if es_fisc else (compra.get("fecha_hora") or "")
+    bcv_str = database.formatear_bs(compra.get("tasa_bcv"))
+    repo_str = database.formatear_bs(compra.get("tasa_reposicion"))
+
+    for idx_pag, lote in enumerate(paginas_datos, start=1):
+        lineas_cmd = []
+        # Encabezado
+        if es_fisc:
+            lineas_cmd.append("0.35 0.11 0.53 rg")
+        else:
+            lineas_cmd.append("0.01 0.35 0.55 rg")
+        lineas_cmd.append(f"BT /F2 14 Tf 30 572 Td ({esc_pdf('REM - ' + titulo_doc)}) Tj ET")
+
+        sub = (
+            f"Fecha: {fecha_doc} | Tasa BCV: {bcv_str} | Multiplicador: {repo_str} | "
+            f"Unidades: {compra.get('total_unidades', 0)} | Pagina {idx_pag}/{num_paginas}"
+        )
+        lineas_cmd.append("0.28 0.33 0.41 rg")
+        lineas_cmd.append(f"BT /F1 8 Tf 30 556 Td ({esc_pdf(sub)}) Tj ET")
+
+        y_top = 534
+        lineas_cmd.append("0.06 0.09 0.16 rg")
+        lineas_cmd.append(f"30 {y_top} 732 16 re f")
+        lineas_cmd.append("1 1 1 rg")
+
+        if es_fisc:
+            lineas_cmd.append(f"BT /F2 7.5 Tf 34 {y_top + 4} Td ({esc_pdf('SKU')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 7.5 Tf 82 {y_top + 4} Td ({esc_pdf('PRODUCTO')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 7.5 Tf 300 {y_top + 4} Td ({esc_pdf('CANT')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 7.5 Tf 334 {y_top + 4} Td ({esc_pdf('BASE ($)')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 7.5 Tf 392 {y_top + 4} Td ({esc_pdf('+16% ($)')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 7.5 Tf 450 {y_top + 4} Td ({esc_pdf('UNIT+16%')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 7.5 Tf 515 {y_top + 4} Td ({esc_pdf('SUBT VENTA+16%')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 7.5 Tf 602 {y_top + 4} Td ({esc_pdf('MULTIPL +16% (Bs)')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 7.5 Tf 698 {y_top + 4} Td ({esc_pdf('BCV +16% ($)')}) Tj ET")
+        else:
+            lineas_cmd.append(f"BT /F2 8 Tf 35 {y_top + 4} Td ({esc_pdf('SKU')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 8 Tf 90 {y_top + 4} Td ({esc_pdf('PRODUCTO')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 8 Tf 360 {y_top + 4} Td ({esc_pdf('CANT')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 8 Tf 402 {y_top + 4} Td ({esc_pdf('UNIT ($)')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 8 Tf 472 {y_top + 4} Td ({esc_pdf('TOTAL VENTA ($)')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 8 Tf 570 {y_top + 4} Td ({esc_pdf('TOTAL MULTIPL. (Bs)')}) Tj ET")
+            lineas_cmd.append(f"BT /F2 8 Tf 680 {y_top + 4} Td ({esc_pdf('AJUSTADO BCV ($)')}) Tj ET")
+
+        y = y_top - 14
+        for idx_fila, it in enumerate(lote):
+            if idx_fila % 2 == 1:
+                lineas_cmd.append("0.97 0.98 0.99 rg")
+                lineas_cmd.append(f"30 {y - 3} 732 14 re f")
+
+            lineas_cmd.append("0.12 0.16 0.23 rg")
+            cant = int(it["cantidad"])
+            if es_fisc:
+                nom = (it["nombre"] or "")[:38]
+                lineas_cmd.append(f"BT /F2 7.5 Tf 34 {y} Td ({esc_pdf(it['sku'])}) Tj ET")
+                lineas_cmd.append(f"BT /F1 7.5 Tf 82 {y} Td ({esc_pdf(nom)}) Tj ET")
+                lineas_cmd.append(f"BT /F2 7.5 Tf 305 {y} Td ({esc_pdf(str(cant))}) Tj ET")
+                lineas_cmd.append(f"BT /F1 7.5 Tf 334 {y} Td ({esc_pdf(database.formatear_usd(it['precio_venta_unit_usd']))}) Tj ET")
+                lineas_cmd.append(f"BT /F1 7.5 Tf 392 {y} Td ({esc_pdf('+' + database.formatear_usd(it['iva_unit_venta_usd']))}) Tj ET")
+                lineas_cmd.append(f"BT /F2 7.5 Tf 450 {y} Td ({esc_pdf(database.formatear_usd(it['unit_fiscal_venta_usd']))}) Tj ET")
+                lineas_cmd.append(f"BT /F2 7.5 Tf 515 {y} Td ({esc_pdf(database.formatear_usd(it['subtotal_fiscal_venta_usd']))}) Tj ET")
+                lineas_cmd.append(f"BT /F1 7.5 Tf 602 {y} Td ({esc_pdf(database.formatear_bs(it['subtotal_fiscal_mult_bs']))}) Tj ET")
+                lineas_cmd.append("0.02 0.47 0.34 rg")
+                lineas_cmd.append(f"BT /F2 7.5 Tf 698 {y} Td ({esc_pdf(database.formatear_usd(it['subtotal_fiscal_bcv_usd']))}) Tj ET")
+            else:
+                nom = (it["nombre"] or "")[:46]
+                lineas_cmd.append(f"BT /F2 8 Tf 35 {y} Td ({esc_pdf(it['sku'])}) Tj ET")
+                lineas_cmd.append(f"BT /F1 8 Tf 90 {y} Td ({esc_pdf(nom)}) Tj ET")
+                lineas_cmd.append(f"BT /F2 8 Tf 366 {y} Td ({esc_pdf(str(cant))}) Tj ET")
+                lineas_cmd.append(f"BT /F1 8 Tf 402 {y} Td ({esc_pdf(database.formatear_usd(it['precio_venta_unit_usd']))}) Tj ET")
+                lineas_cmd.append(f"BT /F2 8 Tf 472 {y} Td ({esc_pdf(database.formatear_usd(it['subtotal_venta_usd']))}) Tj ET")
+                lineas_cmd.append(f"BT /F1 8 Tf 570 {y} Td ({esc_pdf(database.formatear_bs(it['subtotal_mult_bs']))}) Tj ET")
+                lineas_cmd.append("0.02 0.47 0.34 rg")
+                lineas_cmd.append(f"BT /F2 8 Tf 680 {y} Td ({esc_pdf(database.formatear_usd(it['subtotal_bcv_usd']))}) Tj ET")
+            y -= 14
+
+        if idx_pag == num_paginas:
+            y_box = max(36, y - 58)
+            lineas_cmd.append("0.94 0.96 0.99 rg")
+            lineas_cmd.append(f"30 {y_box} 732 54 re f")
+            lineas_cmd.append("0.06 0.09 0.16 rg")
+            if es_fisc:
+                r1 = (
+                    f"BASE IMPONIBLE -> Venta: {database.formatear_usd(compra['subtotal_venta_usd'])}  |  "
+                    f"Multiplicador: {database.formatear_bs(compra['subtotal_mult_bs'])}  |  "
+                    f"Ajustado BCV: {database.formatear_usd(compra['subtotal_bcv_usd'])}"
+                )
+                r2 = (
+                    f"IVA FISCAL (+16% POR PRODUCTO) -> +{database.formatear_usd(compra['iva_venta_usd'])}  |  "
+                    f"+{database.formatear_bs(compra['iva_mult_bs'])}  |  "
+                    f"+{database.formatear_usd(compra['iva_bcv_usd'])}"
+                )
+                r3 = (
+                    f"TOTAL FACTURA FISCAL (+16%) -> VENTA: {database.formatear_usd(compra['total_fiscal_venta_usd'])}  |  "
+                    f"MULTIPL.: {database.formatear_bs(compra['total_fiscal_mult_bs'])}  |  "
+                    f"AJUSTADO BCV: {database.formatear_usd(compra['total_fiscal_bcv_usd'])}"
+                )
+                lineas_cmd.append(f"BT /F1 8.5 Tf 38 {y_box + 38} Td ({esc_pdf(r1)}) Tj ET")
+                lineas_cmd.append(f"BT /F1 8.5 Tf 38 {y_box + 24} Td ({esc_pdf(r2)}) Tj ET")
+                lineas_cmd.append("0.35 0.11 0.53 rg")
+                lineas_cmd.append(f"BT /F2 9.5 Tf 38 {y_box + 8} Td ({esc_pdf(r3)}) Tj ET")
+            else:
+                r1 = f"RESUMEN DE COMPRA ({compra.get('total_articulos', 0)} articulos / {compra.get('total_unidades', 0)} unidades descontadas de inventario)"
+                r2 = (
+                    f"TOTAL PRECIO VENTA: {database.formatear_usd(compra['subtotal_venta_usd'])}   |   "
+                    f"TOTAL MULTIPL.: {database.formatear_bs(compra['subtotal_mult_bs'])}   |   "
+                    f"TOTAL AJUSTADO BCV: {database.formatear_usd(compra['subtotal_bcv_usd'])}"
+                )
+                lineas_cmd.append(f"BT /F1 8.5 Tf 38 {y_box + 32} Td ({esc_pdf(r1)}) Tj ET")
+                lineas_cmd.append("0.01 0.35 0.55 rg")
+                lineas_cmd.append(f"BT /F2 10 Tf 38 {y_box + 12} Td ({esc_pdf(r2)}) Tj ET")
+
+        contenido_stream = "\n".join(lineas_cmd).encode("latin-1", errors="replace")
+        stream_id = agregar_objeto(
+            f"<< /Length {len(contenido_stream)} >>\nstream\n".encode("ascii")
+            + contenido_stream
+            + b"\nendstream"
+        )
+        page_obj = (
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 792 612] "
+            f"/Resources << /Font << /F1 {font_reg_id} 0 R /F2 {font_bold_id} 0 R >> >> "
+            f"/Contents {stream_id} 0 R >>"
+        ).encode("ascii")
+        page_ids.append(agregar_objeto(page_obj))
+
+    kids_str = " ".join(f"{pid} 0 R" for pid in page_ids)
+    objetos_pdf[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objetos_pdf[1] = f"<< /Type /Pages /Kids [{kids_str}] /Count {len(page_ids)} >>".encode("ascii")
+
+    salida = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = [0]
+    for i, obj_bytes in enumerate(objetos_pdf, start=1):
+        offsets.append(len(salida))
+        salida.extend(f"{i} 0 obj\n".encode("ascii"))
+        salida.extend(obj_bytes)
+        salida.extend(b"\nendobj\n")
+
+    xref_pos = len(salida)
+    salida.extend(f"xref\n0 {len(objetos_pdf) + 1}\n".encode("ascii"))
+    salida.extend(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        salida.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+
+    salida.extend(
+        f"trailer\n<< /Size {len(objetos_pdf) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+    )
+
+    with open(pdf_path, "wb") as f:
+        f.write(salida)
+    return pdf_path
+
+
+def exportar_compra_html(compra: Dict[str, Any], modo_fiscal: bool = False) -> str:
+    """Genera un comprobante HTML amigable y listo para imprimir (Ticket de Compra o Factura Fiscal +16%)."""
+    export_dir = get_export_dir()
+    es_fisc = bool(modo_fiscal)
+    codigo_doc = (compra.get("nro_factura_fiscal") or compra.get("codigo_ticket") or "COMPRA") if es_fisc else (compra.get("codigo_ticket") or "TICKET")
+    prefijo = "Factura_Fiscal" if es_fisc else "Ticket_Compra"
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    html_path = os.path.join(export_dir, f"{prefijo}_{codigo_doc}_{timestamp}.html")
+
+    titulo = f"Factura Fiscal (+16% por Producto) • {codigo_doc}" if es_fisc else f"Ticket de Compra • {codigo_doc}"
+    color_acento = "#6D28D9" if es_fisc else "#0284C7"
+    fecha_doc = (compra.get("fecha_fiscal") or compra.get("fecha_hora") or "") if es_fisc else (compra.get("fecha_hora") or "")
+    bcv_s = database.formatear_bs(compra.get("tasa_bcv"))
+    mult_s = database.formatear_bs(compra.get("tasa_reposicion"))
+
+    filas = []
+    for it in compra.get("items") or []:
+        cant = int(it["cantidad"])
+        if es_fisc:
+            filas.append(f"""
+            <tr>
+                <td class="sku">{it['sku']}</td>
+                <td><strong>{it['nombre']}</strong></td>
+                <td class="center">{cant}</td>
+                <td class="right">{database.formatear_usd(it['precio_venta_unit_usd'])}</td>
+                <td class="right iva">+{database.formatear_usd(it['iva_unit_venta_usd'])}</td>
+                <td class="right"><strong>{database.formatear_usd(it['unit_fiscal_venta_usd'])}</strong></td>
+                <td class="right"><strong>{database.formatear_usd(it['subtotal_fiscal_venta_usd'])}</strong></td>
+                <td class="right mult">{database.formatear_bs(it['subtotal_fiscal_mult_bs'])}</td>
+                <td class="right bcv">{database.formatear_usd(it['subtotal_fiscal_bcv_usd'])}</td>
+            </tr>""")
+        else:
+            filas.append(f"""
+            <tr>
+                <td class="sku">{it['sku']}</td>
+                <td><strong>{it['nombre']}</strong></td>
+                <td class="center">{cant}</td>
+                <td class="right">{database.formatear_usd(it['precio_venta_unit_usd'])}</td>
+                <td class="right"><strong>{database.formatear_usd(it['subtotal_venta_usd'])}</strong></td>
+                <td class="right mult">{database.formatear_bs(it['subtotal_mult_bs'])}</td>
+                <td class="right bcv">{database.formatear_usd(it['subtotal_bcv_usd'])}</td>
+            </tr>""")
+
+    thead_cols = (
+        """
+        <th>SKU</th><th>Producto</th><th class="center">Cant.</th>
+        <th class="right">Base ($)</th><th class="right">+16% Prod.</th><th class="right">Unit. +16%</th>
+        <th class="right">Total Venta +16%</th><th class="right">Total Multipl. +16%</th><th class="right">Ajust. BCV +16%</th>
+        """
+        if es_fisc
+        else """
+        <th>SKU</th><th>Producto</th><th class="center">Cant.</th>
+        <th class="right">Unit. ($)</th><th class="right">Total Venta ($)</th>
+        <th class="right">Total Multipl. (Bs)</th><th class="right">Total Ajust. BCV ($)</th>
+        """
+    )
+
+    totales_html = (
+        f"""
+        <div class="subtotals">
+            <div>Base Imponible: <strong>{database.formatear_usd(compra['subtotal_venta_usd'])}</strong> | Multipl.: <strong>{database.formatear_bs(compra['subtotal_mult_bs'])}</strong> | Ajust. BCV: <strong>{database.formatear_usd(compra['subtotal_bcv_usd'])}</strong></div>
+            <div>IVA Fiscal (+16% por cada producto): <strong>+{database.formatear_usd(compra['iva_venta_usd'])}</strong> | Multipl.: <strong>+{database.formatear_bs(compra['iva_mult_bs'])}</strong> | Ajust. BCV: <strong>+{database.formatear_usd(compra['iva_bcv_usd'])}</strong></div>
+        </div>
+        <div class="totals-grid">
+            <div class="t-card"><div class="lbl">TOTAL VENTA FISCAL (+16%)</div><div class="val">{database.formatear_usd(compra['total_fiscal_venta_usd'])}</div></div>
+            <div class="t-card mult-bg"><div class="lbl">TOTAL MULTIPLICADOR (+16%)</div><div class="val">{database.formatear_bs(compra['total_fiscal_mult_bs'])}</div></div>
+            <div class="t-card bcv-bg"><div class="lbl">TOTAL AJUSTADO BCV (+16%)</div><div class="val">{database.formatear_usd(compra['total_fiscal_bcv_usd'])}</div></div>
+        </div>
+        """
+        if es_fisc
+        else f"""
+        <div class="totals-grid">
+            <div class="t-card"><div class="lbl">TOTAL PRECIO VENTA ($)</div><div class="val">{database.formatear_usd(compra['subtotal_venta_usd'])}</div></div>
+            <div class="t-card mult-bg"><div class="lbl">TOTAL MULTIPLICADOR (Bs)</div><div class="val">{database.formatear_bs(compra['subtotal_mult_bs'])}</div></div>
+            <div class="t-card bcv-bg"><div class="lbl">TOTAL AJUSTADO BCV ($)</div><div class="val">{database.formatear_usd(compra['subtotal_bcv_usd'])}</div></div>
+        </div>
+        """
+    )
+
+    html = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>REM - {titulo}</title>
+    <style>
+        body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; margin: 20px auto; max-width: 920px; color: #0f172a; padding: 0 12px; }}
+        .no-print {{ background: #f1f5f9; padding: 12px 16px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; border: 1px solid #cbd5e1; }}
+        .btn {{ background: {color_acento}; color: #fff; border: none; padding: 9px 18px; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 13px; }}
+        .header {{ border-bottom: 3px solid {color_acento}; padding-bottom: 12px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 8px; }}
+        h1 {{ margin: 0; font-size: 20px; color: {color_acento}; }}
+        .meta {{ font-size: 12px; color: #475569; margin-top: 4px; }}
+        table {{ width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 18px; }}
+        th {{ background: #0f172a; color: #fff; padding: 8px 6px; text-align: left; font-size: 11px; }}
+        td {{ padding: 7px 6px; border-bottom: 1px solid #e2e8f0; }}
+        tr:nth-child(even) {{ background: #f8fafc; }}
+        .center {{ text-align: center; }}
+        .right {{ text-align: right; }}
+        .sku {{ color: #1d4ed8; font-weight: bold; }}
+        .iva {{ color: #6d28d9; font-weight: 600; }}
+        .mult {{ color: #92400e; font-weight: 600; }}
+        .bcv {{ color: #047857; font-weight: bold; }}
+        .subtotals {{ background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; font-size: 12px; margin-bottom: 12px; line-height: 1.6; }}
+        .totals-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }}
+        .t-card {{ border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; background: #fff; }}
+        .mult-bg {{ background: #fef3c7; border-color: #f59e0b; color: #92400e; }}
+        .bcv-bg {{ background: #ecfdf5; border-color: #10b981; color: #047857; }}
+        .lbl {{ font-size: 10px; font-weight: bold; opacity: 0.85; }}
+        .val {{ font-size: 18px; font-weight: 800; margin-top: 4px; }}
+        @media print {{ .no-print {{ display: none; }} body {{ margin: 0; max-width: 100%; }} }}
+    </style>
+</head>
+<body>
+    <div class="no-print">
+        <span><strong>REM • Vista lista para imprimir</strong></span>
+        <button class="btn" onclick="window.print()">Imprimir {("Factura Fiscal" if es_fisc else "Ticket")}</button>
+    </div>
+    <div class="header">
+        <div>
+            <h1>REM • {titulo}</h1>
+            <div class="meta">Fecha: <strong>{fecha_doc}</strong> | Artículos: <strong>{compra.get('total_articulos', 0)}</strong> | Unidades: <strong>{compra.get('total_unidades', 0)}</strong></div>
+        </div>
+        <div class="meta">BCV: <strong>{bcv_s}</strong> | Multiplicador: <strong>{mult_s}</strong></div>
+    </div>
+    <table>
+        <thead><tr>{thead_cols}</tr></thead>
+        <tbody>{"".join(filas)}</tbody>
+    </table>
+    {totales_html}
+</body>
+</html>"""
+
+    with open(html_path, "w", encoding="utf-8") as f:
+        f.write(html)
+    return html_path
+
+
+def generar_texto_compra(compra: Dict[str, Any], modo_fiscal: bool = False) -> str:
+    """Genera el resumen en texto limpio del Ticket de Compra o Factura Fiscal (+16% por producto)."""
+    es_fisc = bool(modo_fiscal)
+    codigo = (compra.get("nro_factura_fiscal") or compra.get("codigo_ticket")) if es_fisc else compra.get("codigo_ticket")
+    encabezado = f"*REM - FACTURA FISCAL (+16%)* [{codigo}]" if es_fisc else f"*REM - TICKET DE COMPRA* [{codigo}]"
+    fecha_doc = (compra.get("fecha_fiscal") or compra.get("fecha_hora")) if es_fisc else compra.get("fecha_hora")
+
+    lineas = [
+        encabezado,
+        f"Fecha: {fecha_doc}",
+        f"BCV: {database.formatear_bs(compra.get('tasa_bcv'))} | Multipl.: {database.formatear_bs(compra.get('tasa_reposicion'))}",
+        "-" * 42,
+    ]
+    for it in compra.get("items") or []:
+        cant = int(it["cantidad"])
+        if es_fisc:
+            lineas.append(
+                f"• {cant}x [{it['sku']}] {it['nombre']}\n"
+                f"   Base: {database.formatear_usd(it['precio_venta_unit_usd'])} + 16% ({database.formatear_usd(it['iva_unit_venta_usd'])}) = "
+                f"Unit: {database.formatear_usd(it['unit_fiscal_venta_usd'])}\n"
+                f"   Subt (+16%): Venta {database.formatear_usd(it['subtotal_fiscal_venta_usd'])} | "
+                f"Mult. {database.formatear_bs(it['subtotal_fiscal_mult_bs'])} | "
+                f"BCV {database.formatear_usd(it['subtotal_fiscal_bcv_usd'])}"
+            )
+        else:
+            lineas.append(
+                f"• {cant}x [{it['sku']}] {it['nombre']}\n"
+                f"   Venta: {database.formatear_usd(it['subtotal_venta_usd'])} | "
+                f"Mult.: {database.formatear_bs(it['subtotal_mult_bs'])} | "
+                f"Ajust. BCV: {database.formatear_usd(it['subtotal_bcv_usd'])}"
+            )
+
+    lineas.append("-" * 42)
+    if es_fisc:
+        lineas.extend([
+            f"Base Imponible Venta: {database.formatear_usd(compra['subtotal_venta_usd'])}",
+            f"IVA (+16% por producto): +{database.formatear_usd(compra['iva_venta_usd'])}",
+            f"*TOTAL VENTA FISCAL (+16%): {database.formatear_usd(compra['total_fiscal_venta_usd'])}*",
+            f"*TOTAL MULTIPL. FISCAL (+16%): {database.formatear_bs(compra['total_fiscal_mult_bs'])}*",
+            f"*TOTAL AJUSTADO BCV (+16%): {database.formatear_usd(compra['total_fiscal_bcv_usd'])}*",
+        ])
+    else:
+        lineas.extend([
+            f"*TOTAL PRECIO VENTA: {database.formatear_usd(compra['subtotal_venta_usd'])}*",
+            f"*TOTAL MULTIPLICADOR: {database.formatear_bs(compra['subtotal_mult_bs'])}*",
+            f"*TOTAL AJUSTADO BCV: {database.formatear_usd(compra['subtotal_bcv_usd'])}*",
+        ])
+    return "\n".join(lineas)

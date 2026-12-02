@@ -528,6 +528,7 @@ def seed_database():
         """, PRODUCTOS_INICIALES)
 
     _poblar_descripciones_faltantes(cursor)
+    _asegurar_tablas_compras(cursor)
 
     conn.commit()
     conn.close()
@@ -1169,3 +1170,415 @@ def importar_productos_desde_csv(contenido_texto_o_ruta: str) -> Dict[str, Any]:
     conn.close()
     invalidar_cache(invalidar_productos=True)
     return {"exito": True, "nuevos": nuevos, "actualizados": actualizados, "total": nuevos + actualizados, "errores": errores}
+
+
+# =========================================================================
+# CALCULADORA DE PRODUCTOS (CARRITO), REGISTRO DE COMPRAS Y FACTURA FISCAL (+16%)
+# =========================================================================
+IVA_FISCAL_PORCENTAJE = 16.0
+_TABLAS_COMPRAS_LISTAS = False
+
+
+def _asegurar_tablas_compras(cursor=None):
+    """Garantiza que existan las tablas de historial de compras y detalle de ítems en SQLite."""
+    global _TABLAS_COMPRAS_LISTAS
+    cerrar_al_final = False
+    conn = None
+    if cursor is None:
+        if _TABLAS_COMPRAS_LISTAS:
+            return
+        conn = get_connection()
+        cursor = conn.cursor()
+        cerrar_al_final = True
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS compras (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        codigo_ticket TEXT UNIQUE NOT NULL,
+        fecha_hora TEXT NOT NULL,
+        tasa_bcv REAL NOT NULL,
+        tasa_reposicion REAL NOT NULL,
+        total_articulos INTEGER NOT NULL DEFAULT 0,
+        total_unidades INTEGER NOT NULL DEFAULT 0,
+        subtotal_venta_usd REAL NOT NULL DEFAULT 0.0,
+        subtotal_mult_bs REAL NOT NULL DEFAULT 0.0,
+        subtotal_bcv_usd REAL NOT NULL DEFAULT 0.0,
+        es_fiscal INTEGER NOT NULL DEFAULT 0,
+        nro_factura_fiscal TEXT NULL,
+        iva_porcentaje REAL NOT NULL DEFAULT 16.0,
+        iva_venta_usd REAL NOT NULL DEFAULT 0.0,
+        iva_mult_bs REAL NOT NULL DEFAULT 0.0,
+        iva_bcv_usd REAL NOT NULL DEFAULT 0.0,
+        total_fiscal_venta_usd REAL NOT NULL DEFAULT 0.0,
+        total_fiscal_mult_bs REAL NOT NULL DEFAULT 0.0,
+        total_fiscal_bcv_usd REAL NOT NULL DEFAULT 0.0,
+        fecha_fiscal TEXT NULL
+    );
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS compra_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        compra_id INTEGER NOT NULL,
+        producto_id INTEGER NOT NULL,
+        sku TEXT NOT NULL,
+        nombre TEXT NOT NULL,
+        cantidad INTEGER NOT NULL,
+        precio_venta_unit_usd REAL NOT NULL DEFAULT 0.0,
+        precio_mult_unit_bs REAL NOT NULL DEFAULT 0.0,
+        precio_bcv_unit_usd REAL NOT NULL DEFAULT 0.0,
+        iva_unit_venta_usd REAL NOT NULL DEFAULT 0.0,
+        iva_unit_mult_bs REAL NOT NULL DEFAULT 0.0,
+        iva_unit_bcv_usd REAL NOT NULL DEFAULT 0.0,
+        unit_fiscal_venta_usd REAL NOT NULL DEFAULT 0.0,
+        unit_fiscal_mult_bs REAL NOT NULL DEFAULT 0.0,
+        unit_fiscal_bcv_usd REAL NOT NULL DEFAULT 0.0,
+        FOREIGN KEY (compra_id) REFERENCES compras(id) ON DELETE CASCADE
+    );
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_compra_items_compra ON compra_items(compra_id);")
+
+    if cerrar_al_final and conn is not None:
+        conn.commit()
+        conn.close()
+    _TABLAS_COMPRAS_LISTAS = True
+
+
+def calcular_linea_carrito(p: Dict[str, Any], cantidad: int, tasa_bcv: float, tasa_reposicion: float) -> Dict[str, Any]:
+    """
+    Calcula para un artículo y cantidad:
+    - Los 3 precios unitarios y subtotales estándar (Precio Venta $, Multiplicador Bs., Ajustado BCV $).
+    - El incremento individual del +16% sobre cada producto (ej. $5 -> +$0.80 = $5.80; $18 -> +$2.88 = $20.88)
+      y sus subtotales para Factura Fiscal.
+    """
+    cant = max(1, int(cantidad))
+    calc = calcular_precios_producto(p, tasa_bcv, tasa_reposicion)
+    unit_venta = round(float(calc["precio_base"] or 0.0), 2)
+    unit_mult = round(float(calc["monto_bs_reposicion"] or 0.0), 2)
+    unit_bcv = round(float(calc["precio_venta_bcv_usd"] or 0.0), 2)
+
+    # +16% aplicado individualmente a cada producto
+    factor_iva = IVA_FISCAL_PORCENTAJE / 100.0
+    iva_u_venta = round(unit_venta * factor_iva, 2)
+    iva_u_mult = round(unit_mult * factor_iva, 2)
+    iva_u_bcv = round(unit_bcv * factor_iva, 2)
+
+    fisc_u_venta = round(unit_venta + iva_u_venta, 2)
+    fisc_u_mult = round(unit_mult + iva_u_mult, 2)
+    fisc_u_bcv = round(unit_bcv + iva_u_bcv, 2)
+
+    return {
+        "producto_id": p["id"],
+        "sku": p["sku"],
+        "nombre": p["nombre"],
+        "stock_disponible": int(p.get("cantidad") or 0),
+        "cantidad": cant,
+        "tiene_precio": calc["tiene_precio"],
+        "precio_venta_unit_usd": unit_venta,
+        "precio_mult_unit_bs": unit_mult,
+        "precio_bcv_unit_usd": unit_bcv,
+        "subtotal_venta_usd": round(unit_venta * cant, 2),
+        "subtotal_mult_bs": round(unit_mult * cant, 2),
+        "subtotal_bcv_usd": round(unit_bcv * cant, 2),
+        "iva_unit_venta_usd": iva_u_venta,
+        "iva_unit_mult_bs": iva_u_mult,
+        "iva_unit_bcv_usd": iva_u_bcv,
+        "unit_fiscal_venta_usd": fisc_u_venta,
+        "unit_fiscal_mult_bs": fisc_u_mult,
+        "unit_fiscal_bcv_usd": fisc_u_bcv,
+        "iva_linea_venta_usd": round(iva_u_venta * cant, 2),
+        "iva_linea_mult_bs": round(iva_u_mult * cant, 2),
+        "iva_linea_bcv_usd": round(iva_u_bcv * cant, 2),
+        "subtotal_fiscal_venta_usd": round(fisc_u_venta * cant, 2),
+        "subtotal_fiscal_mult_bs": round(fisc_u_mult * cant, 2),
+        "subtotal_fiscal_bcv_usd": round(fisc_u_bcv * cant, 2),
+    }
+
+
+def calcular_resumen_carrito(
+    carrito_cantidades: Dict[int, int],
+    tasa_bcv: float,
+    tasa_reposicion: float,
+) -> Dict[str, Any]:
+    """
+    Recibe {producto_id: cantidad} y retorna las líneas calculadas junto con los 3 totales generales
+    (estándar y con +16% por producto para factura fiscal).
+    """
+    mapa_prods = {p["id"]: p for p in _obtener_catalogo_en_memoria()}
+    lineas: List[Dict[str, Any]] = []
+    total_unidades = 0
+    sub_venta = 0.0
+    sub_mult = 0.0
+    sub_bcv = 0.0
+    iva_venta = 0.0
+    iva_mult = 0.0
+    iva_bcv = 0.0
+    tot_fisc_venta = 0.0
+    tot_fisc_mult = 0.0
+    tot_fisc_bcv = 0.0
+
+    for pid, cant in carrito_cantidades.items():
+        if cant <= 0 or pid not in mapa_prods:
+            continue
+        linea = calcular_linea_carrito(mapa_prods[pid], cant, tasa_bcv, tasa_reposicion)
+        lineas.append(linea)
+        total_unidades += linea["cantidad"]
+        sub_venta += linea["subtotal_venta_usd"]
+        sub_mult += linea["subtotal_mult_bs"]
+        sub_bcv += linea["subtotal_bcv_usd"]
+        iva_venta += linea["iva_linea_venta_usd"]
+        iva_mult += linea["iva_linea_mult_bs"]
+        iva_bcv += linea["iva_linea_bcv_usd"]
+        tot_fisc_venta += linea["subtotal_fiscal_venta_usd"]
+        tot_fisc_mult += linea["subtotal_fiscal_mult_bs"]
+        tot_fisc_bcv += linea["subtotal_fiscal_bcv_usd"]
+
+    return {
+        "lineas": lineas,
+        "total_articulos": len(lineas),
+        "total_unidades": total_unidades,
+        "subtotal_venta_usd": round(sub_venta, 2),
+        "subtotal_mult_bs": round(sub_mult, 2),
+        "subtotal_bcv_usd": round(sub_bcv, 2),
+        "iva_porcentaje": IVA_FISCAL_PORCENTAJE,
+        "iva_venta_usd": round(iva_venta, 2),
+        "iva_mult_bs": round(iva_mult, 2),
+        "iva_bcv_usd": round(iva_bcv, 2),
+        "total_fiscal_venta_usd": round(tot_fisc_venta, 2),
+        "total_fiscal_mult_bs": round(tot_fisc_mult, 2),
+        "total_fiscal_bcv_usd": round(tot_fisc_bcv, 2),
+    }
+
+
+def _siguiente_correlativo_compra(cursor, campo: str, prefijo: str) -> str:
+    cursor.execute(f"SELECT {campo} FROM compras WHERE {campo} IS NOT NULL AND {campo} LIKE ?", (f"{prefijo}-%",))
+    max_num = 0
+    for row in cursor.fetchall():
+        val = row[0] or ""
+        try:
+            num = int(val.split("-")[1])
+            if num > max_num:
+                max_num = num
+        except Exception:
+            pass
+    return f"{prefijo}-{max_num + 1:04d}"
+
+
+def registrar_compra_carrito(
+    carrito_cantidades: Dict[int, int],
+    tasa_bcv: float,
+    tasa_reposicion: float,
+    registrar_fiscal: bool = False,
+) -> Dict[str, Any]:
+    """
+    Procesa la compra del carrito de forma atómica:
+    1. Valida stock real disponible en SQLite para cada producto.
+    2. Descuenta automáticamente las unidades compradas del inventario.
+    3. Guarda el ticket (y factura fiscal +16% si se solicitó) en el historial SQLite.
+    """
+    from datetime import datetime
+
+    items_pedidos = {int(pid): int(cant) for pid, cant in carrito_cantidades.items() if int(cant) > 0}
+    if not items_pedidos:
+        return {"exito": False, "mensaje": "El carrito está vacío."}
+
+    _asegurar_tablas_compras()
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    try:
+        lineas_confirmadas: List[Dict[str, Any]] = []
+        for pid, cant_pedida in items_pedidos.items():
+            cursor.execute(
+                "SELECT id, sku, nombre, cantidad, precio_detal_usd, precio_descuento_usd "
+                "FROM productos WHERE id = ? AND activo = 1",
+                (pid,),
+            )
+            row = cursor.fetchone()
+            if not row:
+                conn.rollback()
+                return {"exito": False, "mensaje": f"El producto ID {pid} ya no existe en el inventario."}
+            prod_db = dict(row)
+            stock_actual = int(prod_db["cantidad"] or 0)
+            if cant_pedida > stock_actual:
+                conn.rollback()
+                return {
+                    "exito": False,
+                    "mensaje": f"Stock insuficiente para {prod_db['sku']} ({prod_db['nombre']}): disponible {stock_actual}, solicitado {cant_pedida}.",
+                }
+            lineas_confirmadas.append(calcular_linea_carrito(prod_db, cant_pedida, tasa_bcv, tasa_reposicion))
+
+        # Descontar stock en SQLite
+        for linea in lineas_confirmadas:
+            cursor.execute(
+                "UPDATE productos SET cantidad = cantidad - ?, fecha_actualizacion = CURRENT_TIMESTAMP WHERE id = ?",
+                (linea["cantidad"], linea["producto_id"]),
+            )
+
+        fecha_str = datetime.now().strftime("%d/%m/%Y %I:%M %p")
+        codigo_ticket = _siguiente_correlativo_compra(cursor, "codigo_ticket", "TCK")
+        nro_fiscal = _siguiente_correlativo_compra(cursor, "nro_factura_fiscal", "FAC") if registrar_fiscal else None
+        fecha_fisc = fecha_str if registrar_fiscal else None
+
+        total_unidades = sum(l["cantidad"] for l in lineas_confirmadas)
+        sub_venta = round(sum(l["subtotal_venta_usd"] for l in lineas_confirmadas), 2)
+        sub_mult = round(sum(l["subtotal_mult_bs"] for l in lineas_confirmadas), 2)
+        sub_bcv = round(sum(l["subtotal_bcv_usd"] for l in lineas_confirmadas), 2)
+        iva_venta = round(sum(l["iva_linea_venta_usd"] for l in lineas_confirmadas), 2)
+        iva_mult = round(sum(l["iva_linea_mult_bs"] for l in lineas_confirmadas), 2)
+        iva_bcv = round(sum(l["iva_linea_bcv_usd"] for l in lineas_confirmadas), 2)
+        tot_fisc_venta = round(sum(l["subtotal_fiscal_venta_usd"] for l in lineas_confirmadas), 2)
+        tot_fisc_mult = round(sum(l["subtotal_fiscal_mult_bs"] for l in lineas_confirmadas), 2)
+        tot_fisc_bcv = round(sum(l["subtotal_fiscal_bcv_usd"] for l in lineas_confirmadas), 2)
+
+        cursor.execute(
+            """
+            INSERT INTO compras (
+                codigo_ticket, fecha_hora, tasa_bcv, tasa_reposicion,
+                total_articulos, total_unidades,
+                subtotal_venta_usd, subtotal_mult_bs, subtotal_bcv_usd,
+                es_fiscal, nro_factura_fiscal, iva_porcentaje,
+                iva_venta_usd, iva_mult_bs, iva_bcv_usd,
+                total_fiscal_venta_usd, total_fiscal_mult_bs, total_fiscal_bcv_usd,
+                fecha_fiscal
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                codigo_ticket,
+                fecha_str,
+                float(tasa_bcv),
+                float(tasa_reposicion),
+                len(lineas_confirmadas),
+                total_unidades,
+                sub_venta,
+                sub_mult,
+                sub_bcv,
+                1 if registrar_fiscal else 0,
+                nro_fiscal,
+                IVA_FISCAL_PORCENTAJE,
+                iva_venta,
+                iva_mult,
+                iva_bcv,
+                tot_fisc_venta,
+                tot_fisc_mult,
+                tot_fisc_bcv,
+                fecha_fisc,
+            ),
+        )
+        compra_id = cursor.lastrowid
+
+        cursor.executemany(
+            """
+            INSERT INTO compra_items (
+                compra_id, producto_id, sku, nombre, cantidad,
+                precio_venta_unit_usd, precio_mult_unit_bs, precio_bcv_unit_usd,
+                iva_unit_venta_usd, iva_unit_mult_bs, iva_unit_bcv_usd,
+                unit_fiscal_venta_usd, unit_fiscal_mult_bs, unit_fiscal_bcv_usd
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                (
+                    compra_id,
+                    l["producto_id"],
+                    l["sku"],
+                    l["nombre"],
+                    l["cantidad"],
+                    l["precio_venta_unit_usd"],
+                    l["precio_mult_unit_bs"],
+                    l["precio_bcv_unit_usd"],
+                    l["iva_unit_venta_usd"],
+                    l["iva_unit_mult_bs"],
+                    l["iva_unit_bcv_usd"],
+                    l["unit_fiscal_venta_usd"],
+                    l["unit_fiscal_mult_bs"],
+                    l["unit_fiscal_bcv_usd"],
+                )
+                for l in lineas_confirmadas
+            ],
+        )
+
+        conn.commit()
+    except Exception as exc:
+        conn.rollback()
+        conn.close()
+        return {"exito": False, "mensaje": f"Error al registrar la compra: {exc}"}
+
+    conn.close()
+    invalidar_cache(invalidar_productos=True)
+    detalle = obtener_compra_detalle(compra_id)
+    return {"exito": True, "compra": detalle}
+
+
+def registrar_factura_fiscal_compra(compra_id: int) -> Dict[str, Any]:
+    """
+    Convierte o registra una compra existente como Factura Fiscal (+16% por producto),
+    asignándole correlativo FAC-XXXX en el historial SQLite.
+    """
+    from datetime import datetime
+
+    _asegurar_tablas_compras()
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, es_fiscal, nro_factura_fiscal FROM compras WHERE id = ?", (int(compra_id),))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return {"exito": False, "mensaje": "No se encontró el registro de compra."}
+
+    if not row["es_fiscal"] or not row["nro_factura_fiscal"]:
+        nro_fiscal = row["nro_factura_fiscal"] or _siguiente_correlativo_compra(cursor, "nro_factura_fiscal", "FAC")
+        fecha_fisc = datetime.now().strftime("%d/%m/%Y %I:%M %p")
+        cursor.execute(
+            "UPDATE compras SET es_fiscal = 1, nro_factura_fiscal = ?, fecha_fiscal = ? WHERE id = ?",
+            (nro_fiscal, fecha_fisc, int(compra_id)),
+        )
+        conn.commit()
+
+    conn.close()
+    return {"exito": True, "compra": obtener_compra_detalle(int(compra_id))}
+
+
+def obtener_compra_detalle(compra_id: int) -> Optional[Dict[str, Any]]:
+    """Obtiene la cabecera y el desglose completo de ítems (con y sin +16%) de una compra."""
+    _asegurar_tablas_compras()
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM compras WHERE id = ?", (int(compra_id),))
+    cab = cursor.fetchone()
+    if not cab:
+        conn.close()
+        return None
+
+    cursor.execute("SELECT * FROM compra_items WHERE compra_id = ? ORDER BY id ASC", (int(compra_id),))
+    items_rows = cursor.fetchall()
+    conn.close()
+
+    compra = dict(cab)
+    items = []
+    for r in items_rows:
+        it = dict(r)
+        cant = int(it["cantidad"])
+        it["subtotal_venta_usd"] = round(float(it["precio_venta_unit_usd"]) * cant, 2)
+        it["subtotal_mult_bs"] = round(float(it["precio_mult_unit_bs"]) * cant, 2)
+        it["subtotal_bcv_usd"] = round(float(it["precio_bcv_unit_usd"]) * cant, 2)
+        it["iva_linea_venta_usd"] = round(float(it["iva_unit_venta_usd"]) * cant, 2)
+        it["iva_linea_mult_bs"] = round(float(it["iva_unit_mult_bs"]) * cant, 2)
+        it["iva_linea_bcv_usd"] = round(float(it["iva_unit_bcv_usd"]) * cant, 2)
+        it["subtotal_fiscal_venta_usd"] = round(float(it["unit_fiscal_venta_usd"]) * cant, 2)
+        it["subtotal_fiscal_mult_bs"] = round(float(it["unit_fiscal_mult_bs"]) * cant, 2)
+        it["subtotal_fiscal_bcv_usd"] = round(float(it["unit_fiscal_bcv_usd"]) * cant, 2)
+        items.append(it)
+
+    compra["items"] = items
+    return compra
+
+
+def obtener_historial_compras(limite: int = 100) -> List[Dict[str, Any]]:
+    """Retorna el historial de compras y facturas fiscales ordenado de la más reciente a la más antigua."""
+    _asegurar_tablas_compras()
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM compras ORDER BY id DESC LIMIT ?", (int(limite),))
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]

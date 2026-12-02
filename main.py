@@ -12,7 +12,7 @@ import time
 import threading
 import webbrowser
 import flet as ft
-from typing import Dict, Any
+from typing import Dict, Any, Optional, List
 
 import database
 import dolar_service
@@ -65,7 +65,7 @@ def main(page: ft.Page):
         return False
 
     def obtener_altura_panel_expandido() -> int:
-        return 258 if es_ancho_movil() else 196
+        return 288 if es_ancho_movil() else 204
 
     tasas_iniciales = database.obtener_tasas()
     estado = {
@@ -82,13 +82,15 @@ def main(page: ft.Page):
         "tasa_online": False,
         "tasa_mensaje": "Guardado local (SQLite Offline)",
         "productos_filtrados": [],
+        "carrito": {},  # {producto_id: cantidad}
     }
 
     # Pool pre-construido de tarjetas reutilizables para filtrado instantáneo (< 15 ms)
     pool_tarjetas = []
 
-    # Flet 1.1.2: FilePicker es un Service y se auto-registra; NO añadir a page.overlay
+    # Flet 1.1.2: FilePicker y Clipboard son Services y se auto-registran; NO añadir a page.overlay
     file_picker = ft.FilePicker()
+    clipboard_service = ft.Clipboard()
 
     def pal() -> Dict[str, str]:
         """Retorna la paleta activa según tema Claro u Oscuro."""
@@ -121,6 +123,12 @@ def main(page: ft.Page):
                 "sec_stock_txt": "#6EE7B7",
                 "sec_zero_bg": "#450A0A",
                 "sec_zero_txt": "#FCA5A5",
+                "fisc_bg": "#2E1065",
+                "fisc_border": "#7C3AED",
+                "fisc_txt": "#DDD6FE",
+                "cart_bg": "#064E3B",
+                "cart_border": "#10B981",
+                "cart_txt": "#A7F3D0",
             }
         return {
             "bg": "#F8FAFC",
@@ -150,12 +158,34 @@ def main(page: ft.Page):
             "sec_stock_txt": "#15803D",
             "sec_zero_bg": "#FEF2F2",
             "sec_zero_txt": "#B91C1C",
+            "fisc_bg": "#F5F3FF",
+            "fisc_border": "#C4B5FD",
+            "fisc_txt": "#5B21B6",
+            "cart_bg": "#ECFDF5",
+            "cart_border": "#34D399",
+            "cart_txt": "#065F46",
         }
 
     def obtener_ancho_modal() -> int:
         """Calcula un ancho de modal adaptable tanto a celular (360px+) como a PC."""
         ancho_pag = getattr(page, "width", None) or 480
         return max(290, min(int(ancho_pag) - 36, 480))
+
+    def obtener_ancho_modal_amplio() -> int:
+        """Calcula un ancho cómodo y espacioso para la Calculadora de Productos y Facturas."""
+        ancho_pag = getattr(page, "width", None) or 520
+        return max(300, min(int(ancho_pag) - 24, 660))
+
+    def copiar_texto_portapapeles(texto: str, etiqueta: str = "Comprobante"):
+        """Copia texto al portapapeles de forma compatible con Android y PC."""
+        if hasattr(page, "run_task"):
+            try:
+                page.run_task(clipboard_service.set, texto)
+                notificar(f"{etiqueta} copiado al portapapeles.")
+                return
+            except Exception:
+                pass
+        notificar(f"{etiqueta} listo en pantalla.")
 
     # =========================================================================
     # NOTIFICACIONES
@@ -653,6 +683,16 @@ def main(page: ft.Page):
         on_change=on_busqueda_change,
     )
 
+    btn_quick_calc = ft.IconButton(
+        icon=ft.Icons.SHOPPING_CART_CHECKOUT_ROUNDED,
+        icon_color="#059669",
+        icon_size=18,
+        width=32,
+        height=32,
+        padding=0,
+        tooltip="Abrir Calculadora de productos (Carrito e Historial)",
+        on_click=lambda e: abrir_modal_calculadora_productos(e),
+    )
     btn_quick_tasa = ft.IconButton(
         icon=ft.Icons.CURRENCY_EXCHANGE_ROUNDED,
         icon_color="#B45309",
@@ -696,7 +736,7 @@ def main(page: ft.Page):
 
     modulos_accesibles_compactos = ft.Container(
         content=ft.Row(
-            controls=[btn_quick_tasa, btn_quick_import, btn_quick_export, btn_quick_info],
+            controls=[btn_quick_calc, btn_quick_tasa, btn_quick_import, btn_quick_export, btn_quick_info],
             spacing=2,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         ),
@@ -720,7 +760,7 @@ def main(page: ft.Page):
         panel_superior_colapsable.scale = 0.96 if compacto else 1.0
         panel_superior_colapsable.offset = ft.Offset(0, -0.05) if compacto else ft.Offset(0, 0)
 
-        modulos_accesibles_compactos.width = 138 if compacto else 0
+        modulos_accesibles_compactos.width = 172 if compacto else 0
         modulos_accesibles_compactos.opacity = 1.0 if compacto else 0.0
         badge_resumen_compacto.visible = compacto
 
@@ -921,6 +961,137 @@ def main(page: ft.Page):
     )
 
     # =========================================================================
+    # BARRA RESUMEN FLOTANTE DEL CARRITO / CALCULADORA DE PRODUCTOS
+    # =========================================================================
+    txt_carrito_flot_titulo = ft.Text("", size=12, weight=ft.FontWeight.BOLD, color="#065F46")
+    txt_carrito_flot_sub = ft.Text("", size=11, weight=ft.FontWeight.W_600, color="#047857")
+
+    def vaciar_carrito_global(e=None):
+        if not estado["carrito"]:
+            return
+        estado["carrito"].clear()
+        actualizar_indicadores_carrito(actualizar_ui=False)
+        renderizar_pagina_actual(actualizar_ui=True)
+        notificar("Carrito vaciado.")
+
+    barra_carrito_flotante = ft.Container(
+        content=ft.Row(
+            controls=[
+                ft.Icon(ft.Icons.SHOPPING_CART_CHECKOUT_ROUNDED, color="#059669", size=22),
+                ft.Column(
+                    controls=[txt_carrito_flot_titulo, txt_carrito_flot_sub],
+                    spacing=1,
+                    expand=True,
+                ),
+                ft.FilledButton(
+                    content="Ver Carrito",
+                    icon=ft.Icons.ARROW_FORWARD_ROUNDED,
+                    bgcolor="#059669",
+                    color=ft.Colors.WHITE,
+                    height=32,
+                    style=ft.ButtonStyle(
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=0),
+                        text_style=ft.TextStyle(size=11, weight=ft.FontWeight.BOLD),
+                    ),
+                    tooltip="Abrir Calculadora de productos para revisar totales y realizar la compra",
+                    on_click=lambda e: abrir_modal_calculadora_productos(e, tab_inicial="carrito"),
+                ),
+                ft.IconButton(
+                    icon=ft.Icons.CLOSE_ROUNDED,
+                    icon_color="#059669",
+                    icon_size=18,
+                    width=28,
+                    height=28,
+                    padding=0,
+                    tooltip="Vaciar productos del carrito",
+                    on_click=vaciar_carrito_global,
+                ),
+            ],
+            spacing=8,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+        bgcolor="#ECFDF5",
+        border=ft.Border.all(1.5, "#34D399"),
+        border_radius=12,
+        padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+        visible=False,
+        animate=ft.Animation(200, ft.AnimationCurve.EASE_OUT_CUBIC),
+    )
+
+    def depurar_carrito_contra_stock():
+        """Ajusta automáticamente el carrito si algún producto cambió su stock disponible."""
+        if not estado["carrito"]:
+            return
+        mapa = {p["id"]: int(p.get("cantidad") or 0) for p in database.obtener_productos()}
+        eliminar_ids = []
+        for pid, cant in list(estado["carrito"].items()):
+            disp = mapa.get(pid, 0)
+            if disp <= 0 or cant <= 0:
+                eliminar_ids.append(pid)
+            elif cant > disp:
+                estado["carrito"][pid] = disp
+        for pid in eliminar_ids:
+            estado["carrito"].pop(pid, None)
+
+    def actualizar_indicadores_carrito(actualizar_ui: bool = False):
+        """Sincroniza el botón superior y la barra resumen del carrito con los 3 totales en vivo."""
+        depurar_carrito_contra_stock()
+        p_col = pal()
+        res = database.calcular_resumen_carrito(
+            estado["carrito"],
+            estado["tasa_bcv"],
+            estado["tasa_reposicion"],
+        )
+        unidades = res["total_unidades"]
+        articulos = res["total_articulos"]
+
+        if "btn_calculadora_ref" in estado and estado["btn_calculadora_ref"] is not None:
+            estado["btn_calculadora_ref"].content = (
+                f"Calculadora de productos ({unidades})" if unidades > 0 else "Calculadora de productos"
+            )
+
+        if unidades > 0:
+            barra_carrito_flotante.visible = True
+            barra_carrito_flotante.bgcolor = p_col["cart_bg"]
+            barra_carrito_flotante.border = ft.Border.all(1.5, p_col["cart_border"])
+            txt_carrito_flot_titulo.color = p_col["cart_txt"]
+            txt_carrito_flot_sub.color = p_col["bcv_box_txt"]
+            txt_carrito_flot_titulo.value = f"{articulos} art. ({unidades} u.) en Calculadora"
+            txt_carrito_flot_sub.value = (
+                f"Venta: {database.formatear_usd(res['subtotal_venta_usd'])} • "
+                f"Mult.: {database.formatear_bs(res['subtotal_mult_bs'])} • "
+                f"BCV: {database.formatear_usd(res['subtotal_bcv_usd'])}"
+            )
+        else:
+            barra_carrito_flotante.visible = False
+
+        if actualizar_ui:
+            page.update()
+
+    def agregar_al_carrito_desde_tarjeta(producto_id: Optional[int]):
+        """Añade 1 unidad del producto al carrito desde su tarjeta en la lista principal."""
+        if not producto_id:
+            return
+        p = database.obtener_producto_por_id(producto_id)
+        if not p:
+            return
+        disp = int(p.get("cantidad") or 0)
+        if disp <= 0:
+            notificar("Este artículo está agotado y no puede añadirse al carrito.", es_error=True)
+            return
+        calc = database.calcular_precios_producto(p, estado["tasa_bcv"], estado["tasa_reposicion"])
+        if not calc["tiene_precio"]:
+            notificar("Asigna primero un precio de venta a este artículo antes de sumarlo.", es_error=True)
+            return
+        en_carr = int(estado["carrito"].get(producto_id, 0))
+        if en_carr >= disp:
+            notificar(f"Ya alcanzaste el máximo en stock ({disp} u.) para {p['sku']}.", es_error=True)
+            return
+        estado["carrito"][producto_id] = en_carr + 1
+        actualizar_indicadores_carrito(actualizar_ui=False)
+        renderizar_pagina_actual(actualizar_ui=True)
+
+    # =========================================================================
     # LISTA DE PRODUCTOS (STOCK ARRIBA A-Z / AGOTADOS AL FINAL A-Z)
     # =========================================================================
     def on_lista_scroll(e: ft.OnScrollEvent):
@@ -1059,6 +1230,13 @@ def main(page: ft.Page):
             visible=False,
         )
 
+        btn_carrito_card = ft.TextButton(
+            content="+ Carrito",
+            icon=ft.Icons.ADD_SHOPPING_CART_ROUNDED,
+            icon_color="#059669",
+            tooltip="Añadir 1 unidad de este producto a la Calculadora de productos",
+            on_click=lambda e, s=slot: agregar_al_carrito_desde_tarjeta(s["producto_id"]),
+        )
         btn_editar = ft.TextButton(
             content="Editar",
             icon=ft.Icons.EDIT_OUTLINED,
@@ -1160,7 +1338,7 @@ def main(page: ft.Page):
                     ft.Row(
                         controls=[
                             ft.Row(controls=[badge_sku, badge_stock, badge_ubic], spacing=6),
-                            ft.Row(controls=[btn_editar, btn_eliminar], spacing=0),
+                            ft.Row(controls=[btn_carrito_card, btn_editar, btn_eliminar], spacing=0),
                         ],
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -1215,6 +1393,7 @@ def main(page: ft.Page):
                 "txt_stock": txt_stock,
                 "badge_ubic": badge_ubic,
                 "txt_ubic": txt_ubic,
+                "btn_carrito_card": btn_carrito_card,
                 "btn_editar": btn_editar,
                 "txt_nombre": txt_nombre,
                 "txt_desc": txt_desc,
@@ -1264,6 +1443,16 @@ def main(page: ft.Page):
             slot["txt_ubic"].color = p_col["ubic_txt"]
         else:
             slot["badge_ubic"].visible = False
+
+        en_carr = int(estado["carrito"].get(p["id"], 0))
+        puede_comprar = es_disponible and precios["tiene_precio"]
+        slot["btn_carrito_card"].visible = puede_comprar
+        if puede_comprar:
+            slot["btn_carrito_card"].content = f"En carrito ({en_carr})" if en_carr > 0 else "+ Carrito"
+            slot["btn_carrito_card"].icon = (
+                ft.Icons.SHOPPING_CART_ROUNDED if en_carr > 0 else ft.Icons.ADD_SHOPPING_CART_ROUNDED
+            )
+            slot["btn_carrito_card"].icon_color = "#059669"
 
         slot["btn_editar"].icon_color = p_col["accent"]
         slot["txt_nombre"].value = p["nombre"]
@@ -1324,6 +1513,7 @@ def main(page: ft.Page):
 
     def renderizar_pagina_actual(actualizar_ui: bool = True):
         """Actualiza los slots pre-construidos del pool sin limpiar ni recrear controles."""
+        actualizar_indicadores_carrito(actualizar_ui=False)
         p_col = pal()
         t_bcv = estado["tasa_bcv"]
         t_repo = estado["tasa_reposicion"]
@@ -2236,6 +2426,1020 @@ def main(page: ft.Page):
         page.show_dialog(dlg)
 
     # =========================================================================
+    # MODAL 5: RESULTADO DE LA COMPRA (TICKET + FACTURA FISCAL +16% + IMPRIMIR)
+    # =========================================================================
+    def abrir_modal_resultado_compra(compra_inicial: Dict[str, Any], mostrar_fiscal_inicial: bool = False):
+        p_col = pal()
+        estado_vista = {
+            "compra": compra_inicial,
+            "ver_fiscal": bool(mostrar_fiscal_inicial and compra_inicial.get("es_fiscal")),
+        }
+
+        contenedor_dinamico = ft.Column(spacing=10, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+
+        def cerrar_res(ev=None):
+            page.pop_dialog()
+            page.update()
+
+        def ir_a_nueva_compra(ev=None):
+            page.pop_dialog()
+            page.update()
+            abrir_modal_calculadora_productos(tab_inicial="carrito")
+
+        def crear_o_registrar_fiscal(ev=None):
+            comp = estado_vista["compra"]
+            res_f = database.registrar_factura_fiscal_compra(comp["id"])
+            if not res_f.get("exito") or not res_f.get("compra"):
+                notificar(res_f.get("mensaje") or "No se pudo registrar la factura fiscal.", es_error=True)
+                return
+            estado_vista["compra"] = res_f["compra"]
+            estado_vista["ver_fiscal"] = True
+            reconstruir_vista_resultado()
+            page.update()
+            notificar(f"Factura Fiscal {estado_vista['compra']['nro_factura_fiscal']} creada (+16% por producto) y guardada en historial.")
+
+        def cambiar_modo_vista(fiscal_activo: bool):
+            estado_vista["ver_fiscal"] = fiscal_activo
+            reconstruir_vista_resultado()
+            page.update()
+
+        def exportar_pdf_actual(ev=None):
+            comp = estado_vista["compra"]
+            es_f = estado_vista["ver_fiscal"]
+            ruta = export_service.exportar_compra_pdf(comp, modo_fiscal=es_f)
+            notificar(f"PDF guardado en: {os.path.basename(ruta)}")
+            try:
+                if sys.platform.startswith("win"):
+                    os.startfile(ruta)
+                else:
+                    webbrowser.open(f"file://{ruta}")
+            except Exception:
+                pass
+
+        def imprimir_html_actual(ev=None):
+            comp = estado_vista["compra"]
+            es_f = estado_vista["ver_fiscal"]
+            ruta = export_service.exportar_compra_html(comp, modo_fiscal=es_f)
+            notificar(f"Vista de impresión lista: {os.path.basename(ruta)}")
+            try:
+                webbrowser.open(f"file://{ruta}")
+            except Exception:
+                pass
+
+        def copiar_texto_actual(ev=None):
+            comp = estado_vista["compra"]
+            es_f = estado_vista["ver_fiscal"]
+            texto = export_service.generar_texto_compra(comp, modo_fiscal=es_f)
+            copiar_texto_portapapeles(texto, "Factura Fiscal" if es_f else "Ticket de compra")
+
+        def crear_caja_total(titulo: str, valor: str, bg: str, borde: str, color_txt: str):
+            return ft.Container(
+                content=ft.Column(
+                    controls=[
+                        ft.Text(titulo, size=9, weight=ft.FontWeight.BOLD, color=color_txt),
+                        ft.Text(valor, size=14, weight=ft.FontWeight.BOLD, color=color_txt),
+                    ],
+                    spacing=2,
+                ),
+                bgcolor=bg,
+                border=ft.Border.all(1, borde),
+                border_radius=10,
+                padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                expand=True,
+            )
+
+        def reconstruir_vista_resultado():
+            p_c = pal()
+            comp = estado_vista["compra"]
+            es_fisc_registrada = bool(comp.get("es_fiscal"))
+            ver_fisc = bool(estado_vista["ver_fiscal"] and es_fisc_registrada)
+
+            codigo_mostrar = (comp.get("nro_factura_fiscal") or comp.get("codigo_ticket")) if ver_fisc else comp.get("codigo_ticket")
+            fecha_mostrar = (comp.get("fecha_fiscal") or comp.get("fecha_hora")) if ver_fisc else comp.get("fecha_hora")
+
+            # 1. Banner superior amigable de confirmación
+            banner_top = ft.Container(
+                content=ft.Row(
+                    controls=[
+                        ft.Icon(
+                            ft.Icons.RECEIPT_LONG_ROUNDED if ver_fisc else ft.Icons.CHECK_CIRCLE_ROUNDED,
+                            color=p_c["fisc_txt"] if ver_fisc else p_c["cart_txt"],
+                            size=26,
+                        ),
+                        ft.Column(
+                            controls=[
+                                ft.Text(
+                                    f"FACTURA FISCAL (+16% POR PRODUCTO) • {codigo_mostrar}"
+                                    if ver_fisc
+                                    else f"TICKET DE COMPRA • {codigo_mostrar}",
+                                    size=13,
+                                    weight=ft.FontWeight.BOLD,
+                                    color=p_c["fisc_txt"] if ver_fisc else p_c["cart_txt"],
+                                ),
+                                ft.Text(
+                                    f"Fecha: {fecha_mostrar} • {comp.get('total_articulos', 0)} art. ({comp.get('total_unidades', 0)} u. descontadas de stock)",
+                                    size=11,
+                                    color=p_c["subtext"],
+                                ),
+                                ft.Text(
+                                    f"BCV: {database.formatear_bs(comp.get('tasa_bcv'))} | Multipl.: {database.formatear_bs(comp.get('tasa_reposicion'))}",
+                                    size=10,
+                                    color=p_c["muted"],
+                                ),
+                            ],
+                            spacing=1,
+                            expand=True,
+                        ),
+                    ],
+                    spacing=10,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                ),
+                bgcolor=p_c["fisc_bg"] if ver_fisc else p_c["cart_bg"],
+                border=ft.Border.all(1.5, p_c["fisc_border"] if ver_fisc else p_c["cart_border"]),
+                border_radius=12,
+                padding=10,
+            )
+
+            # 2. Selector / Acción anidada de Factura Fiscal (+16% individual por producto)
+            if es_fisc_registrada:
+                bloque_fiscal = ft.Row(
+                    controls=[
+                        ft.Container(
+                            content=ft.Text(
+                                "Ticket Estándar",
+                                size=11,
+                                weight=ft.FontWeight.BOLD,
+                                color=ft.Colors.WHITE if not ver_fisc else p_c["subtext"],
+                                text_align=ft.TextAlign.CENTER,
+                            ),
+                            bgcolor="#0284C7" if not ver_fisc else p_c["card_sec"],
+                            border=ft.Border.all(1, "#0284C7" if not ver_fisc else p_c["border"]),
+                            border_radius=8,
+                            padding=ft.Padding.symmetric(horizontal=10, vertical=7),
+                            alignment=ft.Alignment.CENTER,
+                            ink=True,
+                            expand=True,
+                            tooltip="Ver ticket de compra con precios originales sin IVA",
+                            on_click=lambda e: cambiar_modo_vista(False),
+                        ),
+                        ft.Container(
+                            content=ft.Text(
+                                f"Factura Fiscal (+16%) • {comp.get('nro_factura_fiscal')}",
+                                size=11,
+                                weight=ft.FontWeight.BOLD,
+                                color=ft.Colors.WHITE if ver_fisc else p_c["fisc_txt"],
+                                text_align=ft.TextAlign.CENTER,
+                            ),
+                            bgcolor="#6D28D9" if ver_fisc else p_c["fisc_bg"],
+                            border=ft.Border.all(1, "#6D28D9" if ver_fisc else p_c["fisc_border"]),
+                            border_radius=8,
+                            padding=ft.Padding.symmetric(horizontal=10, vertical=7),
+                            alignment=ft.Alignment.CENTER,
+                            ink=True,
+                            expand=True,
+                            tooltip="Ver factura fiscal registrada con +16% añadido a cada producto",
+                            on_click=lambda e: cambiar_modo_vista(True),
+                        ),
+                    ],
+                    spacing=6,
+                )
+            else:
+                bloque_fiscal = ft.Container(
+                    content=ft.Row(
+                        controls=[
+                            ft.Icon(ft.Icons.RECEIPT_LONG_ROUNDED, color="#6D28D9", size=24),
+                            ft.Column(
+                                controls=[
+                                    ft.Text(
+                                        "Crear / Registrar en Factura Fiscal (+16% por producto)",
+                                        size=12,
+                                        weight=ft.FontWeight.BOLD,
+                                        color=p_c["fisc_txt"],
+                                    ),
+                                    ft.Text(
+                                        f"Suma +16% a cada artículo y guarda en historial • "
+                                        f"Total Venta +16%: {database.formatear_usd(comp['total_fiscal_venta_usd'])} | "
+                                        f"BCV +16%: {database.formatear_usd(comp['total_fiscal_bcv_usd'])}",
+                                        size=10,
+                                        color=p_c["subtext"],
+                                    ),
+                                ],
+                                spacing=1,
+                                expand=True,
+                            ),
+                            ft.FilledButton(
+                                content="Crear +16%",
+                                icon=ft.Icons.ADD_TASK_ROUNDED,
+                                bgcolor="#6D28D9",
+                                color=ft.Colors.WHITE,
+                                height=34,
+                                style=compact_btn_style,
+                                tooltip="Añadir 16% a cada producto y registrar como Factura Fiscal en el historial",
+                                on_click=crear_o_registrar_fiscal,
+                            ),
+                        ],
+                        spacing=8,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    bgcolor=p_c["fisc_bg"],
+                    border=ft.Border.all(1, p_c["fisc_border"]),
+                    border_radius=10,
+                    padding=10,
+                    ink=True,
+                    on_click=crear_o_registrar_fiscal,
+                )
+
+            # 3. Desglose de productos comprados
+            filas_items = []
+            for it in comp.get("items") or []:
+                cant = int(it["cantidad"])
+                if ver_fisc:
+                    detalle_linea = (
+                        f"Base {database.formatear_usd(it['precio_venta_unit_usd'])} + 16% ({database.formatear_usd(it['iva_unit_venta_usd'])}) "
+                        f"= Unit. Fiscal {database.formatear_usd(it['unit_fiscal_venta_usd'])}"
+                    )
+                    subtotales_linea = (
+                        f"Venta +16%: {database.formatear_usd(it['subtotal_fiscal_venta_usd'])}  •  "
+                        f"Multipl. +16%: {database.formatear_bs(it['subtotal_fiscal_mult_bs'])}  •  "
+                        f"BCV +16%: {database.formatear_usd(it['subtotal_fiscal_bcv_usd'])}"
+                    )
+                else:
+                    detalle_linea = f"Precio unitario: {database.formatear_usd(it['precio_venta_unit_usd'])}"
+                    subtotales_linea = (
+                        f"Venta: {database.formatear_usd(it['subtotal_venta_usd'])}  •  "
+                        f"Multipl.: {database.formatear_bs(it['subtotal_mult_bs'])}  •  "
+                        f"Ajust. BCV: {database.formatear_usd(it['subtotal_bcv_usd'])}"
+                    )
+
+                filas_items.append(
+                    ft.Container(
+                        content=ft.Column(
+                            controls=[
+                                ft.Row(
+                                    controls=[
+                                        ft.Container(
+                                            content=ft.Text(f"{cant}x", size=11, weight=ft.FontWeight.BOLD, color=p_c["sku_txt"]),
+                                            bgcolor=p_c["sku_bg"],
+                                            border_radius=6,
+                                            padding=ft.Padding.symmetric(horizontal=7, vertical=2),
+                                        ),
+                                        ft.Text(f"[{it['sku']}] {it['nombre']}", size=12, weight=ft.FontWeight.BOLD, color=p_c["text"], expand=True),
+                                    ],
+                                    spacing=6,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                ),
+                                ft.Text(detalle_linea, size=11, color=p_c["fisc_txt"] if ver_fisc else p_c["muted"], weight=ft.FontWeight.W_600 if ver_fisc else ft.FontWeight.NORMAL),
+                                ft.Text(subtotales_linea, size=11, weight=ft.FontWeight.W_600, color=p_c["subtext"]),
+                            ],
+                            spacing=2,
+                        ),
+                        bgcolor=p_c["card_sec"],
+                        border=ft.Border.all(1, p_c["border"]),
+                        border_radius=8,
+                        padding=8,
+                    )
+                )
+
+            lista_items_box = ft.Container(
+                content=ft.Column(controls=filas_items, spacing=6, scroll=ft.ScrollMode.ADAPTIVE),
+                height=180 if es_ancho_movil() else 210,
+            )
+
+            # 4. Bloque de los 3 Totales Generales
+            if ver_fisc:
+                resumen_iva = ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            ft.Text(
+                                f"Subtotal Base: Venta {database.formatear_usd(comp['subtotal_venta_usd'])} | "
+                                f"Multipl. {database.formatear_bs(comp['subtotal_mult_bs'])} | "
+                                f"BCV {database.formatear_usd(comp['subtotal_bcv_usd'])}",
+                                size=11,
+                                color=p_c["subtext"],
+                            ),
+                            ft.Text(
+                                f"IVA (+16% sumado producto por producto): +{database.formatear_usd(comp['iva_venta_usd'])} | "
+                                f"+{database.formatear_bs(comp['iva_mult_bs'])} | "
+                                f"+{database.formatear_usd(comp['iva_bcv_usd'])}",
+                                size=11,
+                                weight=ft.FontWeight.BOLD,
+                                color=p_c["fisc_txt"],
+                            ),
+                        ],
+                        spacing=2,
+                    ),
+                    bgcolor=p_c["card_sec"],
+                    border=ft.Border.all(1, p_c["border"]),
+                    border_radius=8,
+                    padding=8,
+                )
+                c_venta = crear_caja_total("TOTAL VENTA (+16%)", database.formatear_usd(comp["total_fiscal_venta_usd"]), p_c["fisc_bg"], p_c["fisc_border"], p_c["fisc_txt"])
+                c_mult = crear_caja_total("TOTAL MULTIPLI. (+16%)", database.formatear_bs(comp["total_fiscal_mult_bs"]), p_c["mult_box_bg"], p_c["mult_box_border"], p_c["mult_box_txt"])
+                c_bcv = crear_caja_total("TOTAL AJUST. BCV (+16%)", database.formatear_usd(comp["total_fiscal_bcv_usd"]), p_c["bcv_box_bg"], p_c["bcv_box_border"], p_c["bcv_box_txt"])
+            else:
+                resumen_iva = None
+                c_venta = crear_caja_total("TOTAL PRECIO VENTA ($)", database.formatear_usd(comp["subtotal_venta_usd"]), p_c["repo_box_bg"], p_c["repo_box_border"], p_c["repo_box_txt"])
+                c_mult = crear_caja_total("TOTAL MULTIPLI. (Bs)", database.formatear_bs(comp["subtotal_mult_bs"]), p_c["mult_box_bg"], p_c["mult_box_border"], p_c["mult_box_txt"])
+                c_bcv = crear_caja_total("TOTAL AJUSTADO BCV ($)", database.formatear_usd(comp["subtotal_bcv_usd"]), p_c["bcv_box_bg"], p_c["bcv_box_border"], p_c["bcv_box_txt"])
+
+            if es_ancho_movil():
+                grid_totales = ft.Column(
+                    controls=[
+                        ft.Row(controls=[c_venta, c_bcv], spacing=6),
+                        ft.Row(controls=[c_mult], spacing=6),
+                    ],
+                    spacing=6,
+                )
+            else:
+                grid_totales = ft.Row(controls=[c_venta, c_mult, c_bcv], spacing=6)
+
+            # 5. Botones de Impresión y Acciones
+            fila_impresion = ft.Row(
+                controls=[
+                    ft.FilledButton(
+                        content="PDF / Guardar",
+                        icon=ft.Icons.PICTURE_AS_PDF_ROUNDED,
+                        bgcolor="#DC2626",
+                        color=ft.Colors.WHITE,
+                        height=38,
+                        style=compact_btn_style,
+                        tooltip="Generar y abrir PDF listo para guardar o compartir",
+                        on_click=exportar_pdf_actual,
+                    ),
+                    ft.FilledButton(
+                        content="Imprimir",
+                        icon=ft.Icons.PRINT_ROUNDED,
+                        bgcolor="#0284C7",
+                        color=ft.Colors.WHITE,
+                        height=38,
+                        style=compact_btn_style,
+                        tooltip="Abrir vista HTML optimizada para impresora",
+                        on_click=imprimir_html_actual,
+                    ),
+                    ft.FilledTonalButton(
+                        content="Copiar Texto",
+                        icon=ft.Icons.CONTENT_COPY_ROUNDED,
+                        height=38,
+                        style=compact_btn_style,
+                        tooltip="Copiar comprobante en texto para enviar por WhatsApp o impresora móvil",
+                        on_click=copiar_texto_actual,
+                    ),
+                ],
+                spacing=6,
+                run_spacing=6,
+                wrap=True,
+                alignment=ft.MainAxisAlignment.CENTER,
+            )
+
+            fila_pie = ft.Row(
+                controls=[
+                    ft.OutlinedButton(
+                        content="Nueva Compra",
+                        icon=ft.Icons.ADD_SHOPPING_CART_ROUNDED,
+                        height=38,
+                        tooltip="Volver a la Calculadora de productos para armar otro carrito",
+                        on_click=ir_a_nueva_compra,
+                    ),
+                    ft.FilledTonalButton(
+                        content="Cerrar",
+                        icon=ft.Icons.CHECK_ROUNDED,
+                        height=38,
+                        tooltip="Cerrar comprobante",
+                        on_click=cerrar_res,
+                    ),
+                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            )
+
+            controles_vista = [banner_top, bloque_fiscal, lista_items_box]
+            if resumen_iva is not None:
+                controles_vista.append(resumen_iva)
+            controles_vista.extend([grid_totales, fila_impresion, fila_pie])
+            contenedor_dinamico.controls = controles_vista
+
+        reconstruir_vista_resultado()
+
+        dlg_res = ft.AlertDialog(
+            inset_padding=ft.Padding.symmetric(horizontal=10, vertical=14),
+            title=ft.Row(
+                controls=[
+                    ft.Row(
+                        controls=[
+                            ft.Icon(ft.Icons.RECEIPT_ROUNDED, color="#059669"),
+                            ft.Text("Resultado de Compra", size=16, weight=ft.FontWeight.BOLD),
+                        ],
+                        spacing=8,
+                    ),
+                    ft.IconButton(
+                        icon=ft.Icons.CLOSE_ROUNDED,
+                        icon_color=p_col["muted"],
+                        tooltip="Cerrar comprobante",
+                        on_click=cerrar_res,
+                    ),
+                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            ),
+            content=ft.Container(
+                content=ft.Column(
+                    controls=[contenedor_dinamico],
+                    scroll=ft.ScrollMode.ADAPTIVE,
+                    tight=True,
+                ),
+                width=obtener_ancho_modal_amplio(),
+            ),
+            actions=[],
+        )
+        page.show_dialog(dlg_res)
+
+    # =========================================================================
+    # MODAL 6: CALCULADORA DE PRODUCTOS (CARRITO DE COMPRAS + HISTORIAL)
+    # =========================================================================
+    def abrir_modal_calculadora_productos(e=None, tab_inicial: str = "carrito"):
+        p_col = pal()
+        depurar_carrito_contra_stock()
+
+        estado_calc = {
+            "tab": tab_inicial,
+            "busqueda": "",
+        }
+
+        cuerpo_modal = ft.Column(spacing=8, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)
+
+        def cerrar_calc(ev=None):
+            page.pop_dialog()
+            actualizar_indicadores_carrito(actualizar_ui=False)
+            renderizar_pagina_actual(actualizar_ui=True)
+
+        input_buscar_calc = ft.TextField(
+            hint_text="Buscar producto disponible en stock (nombre, SKU, marca)...",
+            prefix_icon=ft.Icons.SEARCH_ROUNDED,
+            border_radius=10,
+            content_padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            text_size=13,
+            height=40,
+            bgcolor=p_col["card"],
+            border_color=p_col["border"],
+            focused_border_color="#059669",
+            expand=True,
+        )
+
+        def limpiar_busqueda_calc(ev=None):
+            input_buscar_calc.value = ""
+            estado_calc["busqueda"] = ""
+            refrescar_vista_calculadora()
+            page.update()
+
+        input_buscar_calc.suffix = ft.IconButton(
+            icon=ft.Icons.CLEAR_ROUNDED,
+            icon_size=16,
+            padding=0,
+            tooltip="Limpiar búsqueda de productos",
+            on_click=limpiar_busqueda_calc,
+        )
+
+        def on_cambio_busqueda_calc(ev):
+            estado_calc["busqueda"] = input_buscar_calc.value or ""
+            actualizar_lista_disponibles()
+            page.update()
+
+        input_buscar_calc.on_change = on_cambio_busqueda_calc
+
+        col_disponibles = ft.Column(spacing=5, scroll=ft.ScrollMode.ADAPTIVE)
+        col_carrito_items = ft.Column(spacing=5, scroll=ft.ScrollMode.ADAPTIVE)
+        lbl_carrito_header = ft.Text("", size=12, weight=ft.FontWeight.BOLD, color=p_col["text"])
+
+        txt_tot_venta = ft.Text("$0.00", size=15, weight=ft.FontWeight.BOLD, color=p_col["repo_box_txt"])
+        txt_tot_mult = ft.Text("Bs. 0,00", size=14, weight=ft.FontWeight.BOLD, color=p_col["mult_box_txt"])
+        txt_tot_bcv = ft.Text("$0.00", size=15, weight=ft.FontWeight.BOLD, color=p_col["bcv_box_txt"])
+
+        def modificar_cantidad_item(pid: int, delta: int, stock_max: int):
+            actual = int(estado["carrito"].get(pid, 0))
+            nuevo = actual + delta
+            if nuevo <= 0:
+                estado["carrito"].pop(pid, None)
+            elif nuevo > stock_max:
+                notificar(f"Stock máximo disponible alcanzado ({stock_max} u.).", es_error=True)
+                return
+            else:
+                estado["carrito"][pid] = nuevo
+            actualizar_lista_disponibles()
+            actualizar_seccion_carrito()
+            actualizar_indicadores_carrito(actualizar_ui=False)
+            page.update()
+
+        def quitar_item_carrito(pid: int):
+            estado["carrito"].pop(pid, None)
+            actualizar_lista_disponibles()
+            actualizar_seccion_carrito()
+            actualizar_indicadores_carrito(actualizar_ui=False)
+            page.update()
+
+        def vaciar_todo_en_modal(ev=None):
+            if not estado["carrito"]:
+                return
+            estado["carrito"].clear()
+            actualizar_lista_disponibles()
+            actualizar_seccion_carrito()
+            actualizar_indicadores_carrito(actualizar_ui=False)
+            page.update()
+
+        def actualizar_lista_disponibles():
+            p_c = pal()
+            prods_stock = database.obtener_productos(
+                filtro=estado_calc["busqueda"],
+                solo_stock=True,
+                solo_agotados=False,
+            )
+            t_bcv = estado["tasa_bcv"]
+            t_repo = estado["tasa_reposicion"]
+
+            controles_disp = []
+            mostrados = 0
+            for p in prods_stock:
+                calc = database.calcular_precios_producto(p, t_bcv, t_repo)
+                if not calc["tiene_precio"]:
+                    continue
+                pid = p["id"]
+                disp = int(p["cantidad"])
+                en_carr = int(estado["carrito"].get(pid, 0))
+
+                if en_carr > 0:
+                    accion_derecha = ft.Row(
+                        controls=[
+                            ft.IconButton(
+                                icon=ft.Icons.REMOVE_CIRCLE_OUTLINE_ROUNDED,
+                                icon_color="#DC2626",
+                                icon_size=20,
+                                width=28,
+                                height=28,
+                                padding=0,
+                                tooltip="Quitar 1 unidad del carrito",
+                                on_click=lambda ev, _id=pid, _m=disp: modificar_cantidad_item(_id, -1, _m),
+                            ),
+                            ft.Text(str(en_carr), size=12, weight=ft.FontWeight.BOLD, color="#059669"),
+                            ft.IconButton(
+                                icon=ft.Icons.ADD_CIRCLE_ROUNDED,
+                                icon_color="#059669",
+                                icon_size=20,
+                                width=28,
+                                height=28,
+                                padding=0,
+                                tooltip="Sumar 1 unidad al carrito",
+                                on_click=lambda ev, _id=pid, _m=disp: modificar_cantidad_item(_id, 1, _m),
+                            ),
+                        ],
+                        spacing=2,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    )
+                else:
+                    accion_derecha = ft.FilledButton(
+                        content="Añadir",
+                        icon=ft.Icons.ADD_SHOPPING_CART_ROUNDED,
+                        bgcolor="#059669",
+                        color=ft.Colors.WHITE,
+                        height=30,
+                        style=compact_btn_style,
+                        tooltip="Añadir este producto al carrito",
+                        on_click=lambda ev, _id=pid, _m=disp: modificar_cantidad_item(_id, 1, _m),
+                    )
+
+                controles_disp.append(
+                    ft.Container(
+                        content=ft.Row(
+                            controls=[
+                                ft.Column(
+                                    controls=[
+                                        ft.Row(
+                                            controls=[
+                                                ft.Text(p["sku"], size=10, weight=ft.FontWeight.BOLD, color=p_c["sku_txt"]),
+                                                ft.Text(f"• Disp: {disp}", size=10, weight=ft.FontWeight.BOLD, color="#059669"),
+                                            ],
+                                            spacing=4,
+                                        ),
+                                        ft.Text(p["nombre"], size=12, weight=ft.FontWeight.W_600, color=p_c["text"]),
+                                        ft.Text(
+                                            f"Venta: {calc['precio_base_str']} • Mult.: {calc['monto_bs_reposicion_str']} • BCV: {calc['precio_venta_bcv_usd_str']}",
+                                            size=10,
+                                            color=p_c["muted"],
+                                        ),
+                                    ],
+                                    spacing=1,
+                                    expand=True,
+                                ),
+                                accion_derecha,
+                            ],
+                            spacing=6,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        ),
+                        bgcolor=p_c["cart_bg"] if en_carr > 0 else p_c["card_sec"],
+                        border=ft.Border.all(1, p_c["cart_border"] if en_carr > 0 else p_c["border"]),
+                        border_radius=8,
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=6),
+                    )
+                )
+                mostrados += 1
+                if mostrados >= 25:
+                    break
+
+            if not controles_disp:
+                controles_disp.append(
+                    ft.Container(
+                        content=ft.Text("No hay artículos en stock con ese criterio de búsqueda.", size=12, color=p_c["muted"]),
+                        padding=14,
+                        alignment=ft.Alignment.CENTER,
+                    )
+                )
+            col_disponibles.controls = controles_disp
+
+        btn_confirmar_compra = ft.FilledButton(
+            content="Confirmar Compra y Descontar Stock",
+            icon=ft.Icons.SHOPPING_BAG_ROUNDED,
+            bgcolor="#059669",
+            color=ft.Colors.WHITE,
+            height=42,
+            tooltip="Descontar productos automáticamente del inventario y generar Ticket / Factura Fiscal",
+        )
+
+        def actualizar_seccion_carrito():
+            p_c = pal()
+            res = database.calcular_resumen_carrito(
+                estado["carrito"],
+                estado["tasa_bcv"],
+                estado["tasa_reposicion"],
+            )
+            lineas = res["lineas"]
+            lbl_carrito_header.value = f"Carrito actual ({res['total_articulos']} art. • {res['total_unidades']} unidades)"
+
+            filas_carr = []
+            for l in lineas:
+                pid = l["producto_id"]
+                disp = l["stock_disponible"]
+                cant = l["cantidad"]
+                filas_carr.append(
+                    ft.Container(
+                        content=ft.Column(
+                            controls=[
+                                ft.Row(
+                                    controls=[
+                                        ft.Text(f"[{l['sku']}] {l['nombre']}", size=11, weight=ft.FontWeight.BOLD, color=p_c["text"], expand=True),
+                                        ft.Row(
+                                            controls=[
+                                                ft.IconButton(
+                                                    icon=ft.Icons.REMOVE_ROUNDED,
+                                                    icon_size=16,
+                                                    width=26,
+                                                    height=26,
+                                                    padding=0,
+                                                    tooltip="Restar 1 unidad",
+                                                    on_click=lambda ev, _id=pid, _m=disp: modificar_cantidad_item(_id, -1, _m),
+                                                ),
+                                                ft.Text(f"{cant}/{disp}", size=11, weight=ft.FontWeight.BOLD, color=p_c["accent"]),
+                                                ft.IconButton(
+                                                    icon=ft.Icons.ADD_ROUNDED,
+                                                    icon_size=16,
+                                                    width=26,
+                                                    height=26,
+                                                    padding=0,
+                                                    tooltip="Sumar 1 unidad",
+                                                    on_click=lambda ev, _id=pid, _m=disp: modificar_cantidad_item(_id, 1, _m),
+                                                ),
+                                                ft.IconButton(
+                                                    icon=ft.Icons.DELETE_OUTLINE_ROUNDED,
+                                                    icon_color="#DC2626",
+                                                    icon_size=17,
+                                                    width=26,
+                                                    height=26,
+                                                    padding=0,
+                                                    tooltip="Quitar artículo del carrito",
+                                                    on_click=lambda ev, _id=pid: quitar_item_carrito(_id),
+                                                ),
+                                            ],
+                                            spacing=1,
+                                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                        ),
+                                    ],
+                                    spacing=4,
+                                    vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                ),
+                                ft.Text(
+                                    f"Subt. Venta: {database.formatear_usd(l['subtotal_venta_usd'])}  |  "
+                                    f"Multipl.: {database.formatear_bs(l['subtotal_mult_bs'])}  |  "
+                                    f"Ajust. BCV: {database.formatear_usd(l['subtotal_bcv_usd'])}",
+                                    size=10,
+                                    weight=ft.FontWeight.W_600,
+                                    color=p_c["subtext"],
+                                ),
+                            ],
+                            spacing=2,
+                        ),
+                        bgcolor=p_c["card"],
+                        border=ft.Border.all(1, p_c["border"]),
+                        border_radius=8,
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=5),
+                    )
+                )
+
+            if not filas_carr:
+                filas_carr.append(
+                    ft.Container(
+                        content=ft.Text(
+                            "Tu carrito está vacío. Busca y pulsa «Añadir» en los productos de arriba.",
+                            size=11,
+                            color=p_c["muted"],
+                            text_align=ft.TextAlign.CENTER,
+                        ),
+                        padding=12,
+                        alignment=ft.Alignment.CENTER,
+                    )
+                )
+
+            col_carrito_items.controls = filas_carr
+            txt_tot_venta.value = database.formatear_usd(res["subtotal_venta_usd"])
+            txt_tot_mult.value = database.formatear_bs(res["subtotal_mult_bs"])
+            txt_tot_bcv.value = database.formatear_usd(res["subtotal_bcv_usd"])
+            btn_confirmar_compra.disabled = (len(lineas) == 0)
+
+        def ejecutar_compra_carrito(ev=None):
+            if not estado["carrito"]:
+                notificar("Añade al menos un producto al carrito antes de confirmar.", es_error=True)
+                return
+            res_compra = database.registrar_compra_carrito(
+                carrito_cantidades=estado["carrito"],
+                tasa_bcv=estado["tasa_bcv"],
+                tasa_reposicion=estado["tasa_reposicion"],
+                registrar_fiscal=False,
+            )
+            if not res_compra.get("exito") or not res_compra.get("compra"):
+                notificar(res_compra.get("mensaje") or "Error al procesar la compra.", es_error=True)
+                return
+
+            estado["carrito"].clear()
+            actualizar_kpis()
+            actualizar_indicadores_carrito(actualizar_ui=False)
+            recargar_datos_y_renderizar(actualizar_ui=False)
+            page.pop_dialog()
+            page.update()
+            notificar("Compra realizada: unidades descontadas automáticamente del inventario.")
+            abrir_modal_resultado_compra(res_compra["compra"], mostrar_fiscal_inicial=False)
+
+        btn_confirmar_compra.on_click = ejecutar_compra_carrito
+
+        def abrir_compra_historial(compra_id: int):
+            det = database.obtener_compra_detalle(compra_id)
+            if not det:
+                notificar("No se encontró el detalle de esa compra.", es_error=True)
+                return
+            page.pop_dialog()
+            page.update()
+            abrir_modal_resultado_compra(det, mostrar_fiscal_inicial=bool(det.get("es_fiscal")))
+
+        def cambiar_tab_calc(nuevo_tab: str):
+            estado_calc["tab"] = nuevo_tab
+            refrescar_vista_calculadora()
+            page.update()
+
+        def refrescar_vista_calculadora():
+            p_c = pal()
+            es_tab_carrito = (estado_calc["tab"] == "carrito")
+            historial = database.obtener_historial_compras(limite=60)
+
+            selector_tabs = ft.Row(
+                controls=[
+                    ft.Container(
+                        content=ft.Row(
+                            controls=[
+                                ft.Icon(ft.Icons.SHOPPING_CART_ROUNDED, size=16, color=ft.Colors.WHITE if es_tab_carrito else p_c["subtext"]),
+                                ft.Text("Carrito y Productos", size=12, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE if es_tab_carrito else p_c["subtext"]),
+                            ],
+                            spacing=6,
+                            alignment=ft.MainAxisAlignment.CENTER,
+                        ),
+                        bgcolor="#059669" if es_tab_carrito else p_c["card_sec"],
+                        border=ft.Border.all(1, "#059669" if es_tab_carrito else p_c["border"]),
+                        border_radius=8,
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=7),
+                        expand=True,
+                        ink=True,
+                        on_click=lambda ev: cambiar_tab_calc("carrito"),
+                    ),
+                    ft.Container(
+                        content=ft.Row(
+                            controls=[
+                                ft.Icon(ft.Icons.HISTORY_ROUNDED, size=16, color=ft.Colors.WHITE if not es_tab_carrito else p_c["subtext"]),
+                                ft.Text(f"Historial ({len(historial)})", size=12, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE if not es_tab_carrito else p_c["subtext"]),
+                            ],
+                            spacing=6,
+                            alignment=ft.MainAxisAlignment.CENTER,
+                        ),
+                        bgcolor="#0284C7" if not es_tab_carrito else p_c["card_sec"],
+                        border=ft.Border.all(1, "#0284C7" if not es_tab_carrito else p_c["border"]),
+                        border_radius=8,
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=7),
+                        expand=True,
+                        ink=True,
+                        on_click=lambda ev: cambiar_tab_calc("historial"),
+                    ),
+                ],
+                spacing=6,
+            )
+
+            if es_tab_carrito:
+                actualizar_lista_disponibles()
+                actualizar_seccion_carrito()
+
+                caja_t_venta = ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            ft.Text("TOTAL PRECIO VENTA", size=9, weight=ft.FontWeight.BOLD, color=p_c["repo_box_txt"]),
+                            txt_tot_venta,
+                        ],
+                        spacing=1,
+                    ),
+                    bgcolor=p_c["repo_box_bg"],
+                    border=ft.Border.all(1, p_c["repo_box_border"]),
+                    border_radius=10,
+                    padding=8,
+                    expand=True,
+                )
+                caja_t_mult = ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            ft.Text(f"TOTAL MULTIPLI. (×{estado['tasa_reposicion']:,.0f})", size=9, weight=ft.FontWeight.BOLD, color=p_c["mult_box_txt"]),
+                            txt_tot_mult,
+                        ],
+                        spacing=1,
+                    ),
+                    bgcolor=p_c["mult_box_bg"],
+                    border=ft.Border.all(1, p_c["mult_box_border"]),
+                    border_radius=10,
+                    padding=8,
+                    expand=True,
+                )
+                caja_t_bcv = ft.Container(
+                    content=ft.Column(
+                        controls=[
+                            ft.Text("TOTAL AJUSTADO BCV", size=9, weight=ft.FontWeight.BOLD, color=p_c["bcv_box_txt"]),
+                            txt_tot_bcv,
+                        ],
+                        spacing=1,
+                    ),
+                    bgcolor=p_c["bcv_box_bg"],
+                    border=ft.Border.all(1, p_c["bcv_box_border"]),
+                    border_radius=10,
+                    padding=8,
+                    expand=True,
+                )
+
+                if es_ancho_movil():
+                    bloque_tres_totales = ft.Column(
+                        controls=[
+                            ft.Row(controls=[caja_t_venta, caja_t_bcv], spacing=6),
+                            ft.Row(controls=[caja_t_mult], spacing=6),
+                        ],
+                        spacing=6,
+                    )
+                else:
+                    bloque_tres_totales = ft.Row(controls=[caja_t_venta, caja_t_mult, caja_t_bcv], spacing=6)
+
+                cuerpo_modal.controls = [
+                    selector_tabs,
+                    ft.Row(controls=[input_buscar_calc], spacing=4),
+                    ft.Container(
+                        content=col_disponibles,
+                        height=155 if es_ancho_movil() else 180,
+                        border=ft.Border.all(1, p_c["border"]),
+                        border_radius=10,
+                        padding=6,
+                        bgcolor=p_c["card"],
+                    ),
+                    ft.Row(
+                        controls=[
+                            lbl_carrito_header,
+                            ft.TextButton(
+                                content="Vaciar",
+                                icon=ft.Icons.REMOVE_SHOPPING_CART_OUTLINED,
+                                icon_color="#DC2626",
+                                tooltip="Vaciar todos los productos añadidos",
+                                on_click=vaciar_todo_en_modal,
+                            ),
+                        ],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    ft.Container(
+                        content=col_carrito_items,
+                        height=130 if es_ancho_movil() else 150,
+                        border=ft.Border.all(1, p_c["border"]),
+                        border_radius=10,
+                        padding=6,
+                        bgcolor=p_c["card_sec"],
+                    ),
+                    bloque_tres_totales,
+                    btn_confirmar_compra,
+                ]
+            else:
+                filas_hist = []
+                for h in historial:
+                    es_f = bool(h.get("es_fiscal"))
+                    cod = f"{h['codigo_ticket']} • {h['nro_factura_fiscal']} (+16%)" if es_f else h["codigo_ticket"]
+                    v_usd = h["total_fiscal_venta_usd"] if es_f else h["subtotal_venta_usd"]
+                    m_bs = h["total_fiscal_mult_bs"] if es_f else h["subtotal_mult_bs"]
+                    b_usd = h["total_fiscal_bcv_usd"] if es_f else h["subtotal_bcv_usd"]
+
+                    filas_hist.append(
+                        ft.Container(
+                            content=ft.Row(
+                                controls=[
+                                    ft.Icon(
+                                        ft.Icons.RECEIPT_LONG_ROUNDED if es_f else ft.Icons.SHOPPING_BAG_OUTLINED,
+                                        color="#6D28D9" if es_f else "#0284C7",
+                                        size=22,
+                                    ),
+                                    ft.Column(
+                                        controls=[
+                                            ft.Text(cod, size=12, weight=ft.FontWeight.BOLD, color=p_c["fisc_txt"] if es_f else p_c["text"]),
+                                            ft.Text(f"{h['fecha_hora']} • {h['total_articulos']} art. ({h['total_unidades']} u.)", size=10, color=p_c["muted"]),
+                                            ft.Text(
+                                                f"Venta: {database.formatear_usd(v_usd)} | Mult.: {database.formatear_bs(m_bs)} | BCV: {database.formatear_usd(b_usd)}",
+                                                size=11,
+                                                weight=ft.FontWeight.W_600,
+                                                color=p_c["subtext"],
+                                            ),
+                                        ],
+                                        spacing=1,
+                                        expand=True,
+                                    ),
+                                    ft.IconButton(
+                                        icon=ft.Icons.OPEN_IN_NEW_ROUNDED,
+                                        icon_color=p_c["accent"],
+                                        tooltip="Abrir ticket o factura fiscal para ver o imprimir",
+                                        on_click=lambda ev, _cid=h["id"]: abrir_compra_historial(_cid),
+                                    ),
+                                ],
+                                spacing=8,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            ),
+                            bgcolor=p_c["fisc_bg"] if es_f else p_c["card_sec"],
+                            border=ft.Border.all(1, p_c["fisc_border"] if es_f else p_c["border"]),
+                            border_radius=10,
+                            padding=8,
+                            ink=True,
+                            on_click=lambda ev, _cid=h["id"]: abrir_compra_historial(_cid),
+                        )
+                    )
+
+                if not filas_hist:
+                    filas_hist.append(
+                        ft.Container(
+                            content=ft.Text("Aún no se han registrado compras en el historial.", size=12, color=p_c["muted"]),
+                            padding=24,
+                            alignment=ft.Alignment.CENTER,
+                        )
+                    )
+
+                cuerpo_modal.controls = [
+                    selector_tabs,
+                    ft.Container(
+                        content=ft.Column(controls=filas_hist, spacing=6, scroll=ft.ScrollMode.ADAPTIVE),
+                        height=360 if es_ancho_movil() else 410,
+                    ),
+                ]
+
+        refrescar_vista_calculadora()
+
+        dlg_calc = ft.AlertDialog(
+            inset_padding=ft.Padding.symmetric(horizontal=10, vertical=12),
+            title=ft.Row(
+                controls=[
+                    ft.Row(
+                        controls=[
+                            ft.Icon(ft.Icons.SHOPPING_CART_CHECKOUT_ROUNDED, color="#059669"),
+                            ft.Text("Calculadora de Productos", size=16, weight=ft.FontWeight.BOLD),
+                        ],
+                        spacing=8,
+                    ),
+                    ft.IconButton(
+                        icon=ft.Icons.CLOSE_ROUNDED,
+                        icon_color=p_col["muted"],
+                        tooltip="Cerrar Calculadora de productos",
+                        on_click=cerrar_calc,
+                    ),
+                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            ),
+            content=ft.Container(
+                content=ft.Column(
+                    controls=[cuerpo_modal],
+                    scroll=ft.ScrollMode.ADAPTIVE,
+                    tight=True,
+                ),
+                width=obtener_ancho_modal_amplio(),
+            ),
+            actions=[],
+        )
+        page.show_dialog(dlg_calc)
+
+    # =========================================================================
     # CAMBIO DE TEMA ADAPTABLE (CLARO / OSCURO MATERIAL 3)
     # =========================================================================
     def alternar_tema(e=None):
@@ -2251,6 +3455,7 @@ def main(page: ft.Page):
         icono_toggle_compacto.color = p_col["subtext"]
         btn_toggle_compacto_box.bgcolor = p_col["card"]
         btn_toggle_compacto_box.border = ft.Border.all(1, p_col["border"])
+        btn_quick_calc.icon_color = "#10B981" if estado["modo_oscuro"] else "#059669"
         btn_quick_tasa.icon_color = p_col["mult_box_txt"]
         btn_quick_import.icon_color = p_col["accent"]
         btn_quick_export.icon_color = p_col["subtext"]
@@ -2342,11 +3547,31 @@ def main(page: ft.Page):
         on_click=abrir_modal_acerca_de,
     )
 
+    btn_calculadora = ft.FilledButton(
+        content="Calculadora de productos",
+        icon=ft.Icons.SHOPPING_CART_CHECKOUT_ROUNDED,
+        bgcolor="#059669",
+        color=ft.Colors.WHITE,
+        height=30,
+        style=compact_btn_style,
+        tooltip="Abrir Calculadora de productos: sumar artículos al carrito, descontar stock y generar ticket o factura fiscal (+16%)",
+        on_click=lambda e: abrir_modal_calculadora_productos(e, tab_inicial="carrito"),
+    )
+    estado["btn_calculadora_ref"] = btn_calculadora
+
     barra_superior = ft.Row(
         controls=[
             ft.Row(controls=[icono_app, txt_titulo_app], spacing=6),
             ft.Row(
-                controls=[btn_tema, btn_editar_tasas, btn_importar, btn_exportar, btn_nuevo, btn_acerca_de],
+                controls=[
+                    btn_tema,
+                    btn_calculadora,
+                    btn_editar_tasas,
+                    btn_importar,
+                    btn_exportar,
+                    btn_nuevo,
+                    btn_acerca_de,
+                ],
                 spacing=5,
                 run_spacing=4,
                 wrap=True,
@@ -2456,6 +3681,7 @@ def main(page: ft.Page):
             panel_superior_colapsable,
             fila_busqueda,
             fila_filtros,
+            barra_carrito_flotante,
             lista_cards_container,
             barra_paginacion,
         ],
