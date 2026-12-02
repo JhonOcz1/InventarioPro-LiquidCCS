@@ -37,8 +37,8 @@ def main(page: ft.Page):
     # =========================================================================
     page.title = "REM - Sistema de Inventario v1.3"
     page.theme_mode = ft.ThemeMode.LIGHT
-    page.theme = ft.Theme(color_scheme_seed="#0284C7", use_material3=True)
-    page.bgcolor = "#F8FAFC"
+    page.theme = ft.Theme(color_scheme_seed="#0D9488", use_material3=True)
+    page.bgcolor = "#F0F4F8"
     page.padding = ft.Padding.symmetric(horizontal=10, vertical=6)
     page.spacing = 6
 
@@ -65,7 +65,7 @@ def main(page: ft.Page):
         return False
 
     def obtener_altura_panel_expandido() -> int:
-        return 292 if es_ancho_movil() else 208
+        return 326 if es_ancho_movil() else 226
 
     tasas_iniciales = database.obtener_tasas()
     estado = {
@@ -93,77 +93,83 @@ def main(page: ft.Page):
     clipboard_service = ft.Clipboard()
 
     def pal() -> Dict[str, str]:
-        """Retorna la paleta activa según tema Claro u Oscuro."""
+        """Retorna la paleta moderna activa (Océano / Petróleo / Esmeralda) según tema Claro u Oscuro."""
         if estado["modo_oscuro"]:
             return {
-                "bg": "#0F172A",
-                "card": "#1E293B",
+                "bg": "#0B1120",
+                "card": "#162032",
                 "card_sec": "#0F172A",
-                "border": "#334155",
+                "border": "#283548",
                 "text": "#F8FAFC",
                 "subtext": "#CBD5E1",
                 "muted": "#94A3B8",
-                "accent": "#38BDF8",
-                "chip_inactive_bg": "#1E293B",
+                "accent": "#2DD4BF",
+                "card_hdr_stock": "#115E59",
+                "card_hdr_zero": "#334155",
+                "img_bg": "#0F172A",
+                "chip_inactive_bg": "#162032",
                 "chip_inactive_txt": "#E2E8F0",
                 "bcv_box_bg": "#064E3B",
-                "bcv_box_border": "#059669",
+                "bcv_box_border": "#10B981",
                 "bcv_box_txt": "#6EE7B7",
                 "mult_box_bg": "#451A03",
-                "mult_box_border": "#D97706",
+                "mult_box_border": "#F59E0B",
                 "mult_box_txt": "#FCD34D",
                 "repo_box_bg": "#0C4A6E",
                 "repo_box_border": "#0284C7",
                 "repo_box_txt": "#7DD3FC",
-                "ubic_bg": "#3B0764",
-                "ubic_txt": "#E9D5FF",
-                "sku_bg": "#1E3A8A",
-                "sku_txt": "#BFDBFE",
+                "ubic_bg": "#2E1065",
+                "ubic_txt": "#DDD6FE",
+                "sku_bg": "#134E4A",
+                "sku_txt": "#99F6E4",
                 "sec_stock_bg": "#064E3B",
                 "sec_stock_txt": "#6EE7B7",
-                "sec_zero_bg": "#450A0A",
-                "sec_zero_txt": "#FCA5A5",
+                "sec_zero_bg": "#3F1D24",
+                "sec_zero_txt": "#FDA4AF",
                 "fisc_bg": "#2E1065",
                 "fisc_border": "#7C3AED",
                 "fisc_txt": "#DDD6FE",
                 "cart_bg": "#064E3B",
-                "cart_border": "#10B981",
-                "cart_txt": "#A7F3D0",
+                "cart_border": "#14B8A6",
+                "cart_txt": "#99F6E4",
             }
         return {
-            "bg": "#F8FAFC",
+            "bg": "#F0F4F8",
             "card": ft.Colors.WHITE,
             "card_sec": "#F8FAFC",
-            "border": "#E2E8F0",
+            "border": "#D8E2EE",
             "text": "#0F172A",
             "subtext": "#334155",
             "muted": "#64748B",
-            "accent": "#0284C7",
+            "accent": "#0D9488",
+            "card_hdr_stock": "#0F766E",
+            "card_hdr_zero": "#475569",
+            "img_bg": "#F1F5F9",
             "chip_inactive_bg": ft.Colors.WHITE,
             "chip_inactive_txt": "#334155",
             "bcv_box_bg": "#ECFDF5",
-            "bcv_box_border": "#6EE7B7",
+            "bcv_box_border": "#34D399",
             "bcv_box_txt": "#047857",
-            "mult_box_bg": "#FEF3C7",
-            "mult_box_border": "#F59E0B",
-            "mult_box_txt": "#92400E",
+            "mult_box_bg": "#FFFBEB",
+            "mult_box_border": "#FBBF24",
+            "mult_box_txt": "#B45309",
             "repo_box_bg": "#F0F9FF",
-            "repo_box_border": "#7DD3FC",
+            "repo_box_border": "#38BDF8",
             "repo_box_txt": "#0369A1",
             "ubic_bg": "#F3E8FF",
-            "ubic_txt": "#6B21A8",
-            "sku_bg": "#DBEAFE",
-            "sku_txt": "#1E40AF",
-            "sec_stock_bg": "#ECFDF5",
-            "sec_stock_txt": "#15803D",
-            "sec_zero_bg": "#FEF2F2",
-            "sec_zero_txt": "#B91C1C",
+            "ubic_txt": "#6D28D9",
+            "sku_bg": "#CCFBF1",
+            "sku_txt": "#115E59",
+            "sec_stock_bg": "#CCFBF1",
+            "sec_stock_txt": "#0F766E",
+            "sec_zero_bg": "#FFE4E6",
+            "sec_zero_txt": "#BE123C",
             "fisc_bg": "#F5F3FF",
             "fisc_border": "#C4B5FD",
             "fisc_txt": "#5B21B6",
-            "cart_bg": "#ECFDF5",
-            "cart_border": "#34D399",
-            "cart_txt": "#065F46",
+            "cart_bg": "#F0FDFA",
+            "cart_border": "#2DD4BF",
+            "cart_txt": "#0F766E",
         }
 
     def obtener_ancho_modal() -> int:
@@ -194,10 +200,239 @@ def main(page: ft.Page):
         """Muestra una barra de notificación temporal."""
         sb = ft.SnackBar(
             content=ft.Text(mensaje, color=ft.Colors.WHITE, weight=ft.FontWeight.W_500, size=13),
-            bgcolor="#DC2626" if es_error else "#059669",
+            bgcolor="#DC2626" if es_error else "#0D9488",
             duration=2800,
         )
         page.show_dialog(sb)
+
+    # =========================================================================
+    # UTILIDADES VISUALES DE IMAGEN DE PRODUCTO (MINIATURA, ZOOM Y GALERÍA/PC)
+    # =========================================================================
+    def obtener_icono_categoria_producto(nombre: Optional[str]):
+        """Devuelve un ícono representativo cuando el artículo aún no tiene fotografía propia."""
+        nom = (nombre or "").upper()
+        if any(k in nom for k in ("ROUTER", "MODEM", "MODEN", "WIFI", "WIFE", "SWITCH", "SWICHT", "ANTENA")):
+            return ft.Icons.ROUTER_ROUNDED
+        if any(k in nom for k in ("AUDIFONO", "AUDÍFONO", "CORNETA", "PARLANTE", "BARRA DE SONIDO", "MICROFONO")):
+            return ft.Icons.HEADPHONES_ROUNDED
+        if any(k in nom for k in ("TECLADO", "COMBO")):
+            return ft.Icons.KEYBOARD_ALT_OUTLINED
+        if "MOUSE" in nom:
+            return ft.Icons.MOUSE_OUTLINED
+        if any(k in nom for k in ("DISCO", "SSD", "HDD", "PENDRIVE", "MEMORIA", "RAM")):
+            return ft.Icons.STORAGE_ROUNDED
+        if any(k in nom for k in ("CAMARA", "CÁMARA", "WEBCAM", "BALOOM", "BALON")):
+            return ft.Icons.VIDEOCAM_OUTLINED
+        if any(k in nom for k in ("UPS", "BATERIA", "REGULADOR", "FUENTE", "CARGADOR", "TRANSFORMADOR")):
+            return ft.Icons.BATTERY_CHARGING_FULL_ROUNDED
+        if any(k in nom for k in ("CABLE", "ADAPTADOR", "HDMI", "VGA", "USB", "CONECTOR", "BOBINA", "HUB")):
+            return ft.Icons.CABLE_ROUNDED
+        if any(k in nom for k in ("MONITOR", "PANTALLA", "TELEFONO")):
+            return ft.Icons.MONITOR_ROUNDED
+        return ft.Icons.INVENTORY_2_OUTLINED
+
+    def construir_miniatura_producto(p: Dict[str, Any], tamano: int = 44, on_tap=None) -> ft.Container:
+        """Crea una miniatura redondeada (foto real o ícono de categoría) para buscadores y listas."""
+        p_c = pal()
+        src_img = database.obtener_src_imagen_producto(p.get("imagen_ruta"))
+        icono_cat = obtener_icono_categoria_producto(p.get("nombre"))
+        if src_img is not None:
+            contenido = ft.Image(
+                src=src_img,
+                width=tamano,
+                height=tamano,
+                fit=ft.BoxFit.COVER,
+                border_radius=8,
+                error_content=ft.Icon(icono_cat, color=p_c["accent"], size=int(tamano * 0.52)),
+            )
+        else:
+            contenido = ft.Icon(icono_cat, color=p_c["accent"], size=int(tamano * 0.52))
+
+        return ft.Container(
+            content=contenido,
+            width=tamano,
+            height=tamano,
+            bgcolor=p_c["img_bg"],
+            border=ft.Border.all(1, p_c["border"]),
+            border_radius=9,
+            alignment=ft.Alignment.CENTER,
+            clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+            ink=bool(on_tap),
+            on_click=on_tap,
+        )
+
+    async def _elegir_y_guardar_imagen_async(sku_ref: str, al_guardar_cb):
+        try:
+            archivos = await file_picker.pick_files(
+                dialog_title="Seleccionar imagen del producto",
+                file_type=ft.FilePickerFileType.IMAGE,
+                with_data=True,
+            )
+            if not archivos:
+                return
+            sel = archivos[0]
+            nueva_ruta = database.guardar_imagen_producto_archivo(
+                nombre_archivo=getattr(sel, "name", None) or "producto.jpg",
+                contenido_bytes=getattr(sel, "bytes", None),
+                ruta_origen=getattr(sel, "path", None),
+                sku_ref=sku_ref,
+            )
+            if nueva_ruta:
+                al_guardar_cb(nueva_ruta)
+            else:
+                notificar("No se pudo guardar la imagen seleccionada.", es_error=True)
+        except Exception as ex:
+            notificar(f"Error al cargar imagen: {ex}", es_error=True)
+
+    def lanzar_selector_imagen(sku_ref: str, al_guardar_cb):
+        """Abre el selector nativo de galería/archivos en Android y PC."""
+        if hasattr(page, "run_task"):
+            page.run_task(_elegir_y_guardar_imagen_async, sku_ref, al_guardar_cb)
+
+    def abrir_visor_imagen_producto(producto_id: Optional[int]):
+        """Abre la vista grande de la imagen del producto y permite subir/cambiar/quitar su foto."""
+        if not producto_id:
+            return
+        p = database.obtener_producto_por_id(producto_id)
+        if not p:
+            return
+        p_c = pal()
+        precios = database.calcular_precios_producto(p, estado["tasa_bcv"], estado["tasa_reposicion"])
+
+        contenedor_preview = ft.Container(
+            width=260,
+            height=240,
+            bgcolor=p_c["img_bg"],
+            border=ft.Border.all(1.5, p_c["border"]),
+            border_radius=14,
+            alignment=ft.Alignment.CENTER,
+            clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+        )
+
+        in_url_img = ft.TextField(
+            label="O pegar enlace URL de imagen (opcional)",
+            value=p.get("imagen_ruta") if str(p.get("imagen_ruta") or "").startswith(("http://", "https://")) else "",
+            hint_text="https://ejemplo.com/foto.jpg",
+            text_size=12,
+            height=40,
+            border_radius=8,
+            content_padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+            expand=True,
+        )
+
+        btn_quitar_foto = ft.TextButton(
+            content="Quitar foto",
+            icon=ft.Icons.DELETE_OUTLINE_ROUNDED,
+            icon_color="#DC2626",
+            visible=bool(p.get("imagen_ruta")),
+        )
+
+        def refrescar_contenido_visor():
+            prod_act = database.obtener_producto_por_id(producto_id) or p
+            src_actual = database.obtener_src_imagen_producto(prod_act.get("imagen_ruta"))
+            btn_quitar_foto.visible = bool(prod_act.get("imagen_ruta"))
+            if src_actual is not None:
+                contenedor_preview.content = ft.Image(
+                    src=src_actual,
+                    width=256,
+                    height=236,
+                    fit=ft.BoxFit.CONTAIN,
+                    border_radius=12,
+                    error_content=ft.Icon(obtener_icono_categoria_producto(prod_act["nombre"]), size=72, color=p_c["accent"]),
+                )
+            else:
+                contenedor_preview.content = ft.Column(
+                    controls=[
+                        ft.Icon(obtener_icono_categoria_producto(prod_act["nombre"]), size=68, color=p_c["accent"]),
+                        ft.Text("Sin foto asignada todavía", size=12, color=p_c["muted"], weight=ft.FontWeight.W_600),
+                        ft.Text("Pulsa «Elegir de Galería / PC» para agregarla", size=11, color=p_c["muted"]),
+                    ],
+                    alignment=ft.MainAxisAlignment.CENTER,
+                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                    spacing=4,
+                )
+
+        def aplicar_nueva_imagen(ruta_guardada: Optional[str]):
+            database.actualizar_solo_imagen_producto(producto_id, ruta_guardada)
+            refrescar_contenido_visor()
+            renderizar_pagina_actual(actualizar_ui=True)
+            notificar("Imagen del producto actualizada." if ruta_guardada else "Imagen eliminada del producto.")
+
+        def guardar_url_manual(ev=None):
+            url_limpia = (in_url_img.value or "").strip()
+            if not url_limpia.startswith(("http://", "https://")):
+                notificar("Ingresa un enlace válido que inicie con http:// o https://", es_error=True)
+                return
+            aplicar_nueva_imagen(url_limpia)
+
+        btn_quitar_foto.on_click = lambda ev: aplicar_nueva_imagen(None)
+        refrescar_contenido_visor()
+
+        dlg_img = ft.AlertDialog(
+            inset_padding=ft.Padding.symmetric(horizontal=12, vertical=16),
+            title=ft.Row(
+                controls=[
+                    ft.Row(
+                        controls=[
+                            ft.Icon(ft.Icons.IMAGE_OUTLINED, color="#0D9488"),
+                            ft.Text(p["sku"], size=15, weight=ft.FontWeight.BOLD),
+                        ],
+                        spacing=8,
+                    ),
+                    ft.IconButton(icon=ft.Icons.CLOSE_ROUNDED, icon_color=p_c["muted"], on_click=lambda ev: (page.pop_dialog(), page.update())),
+                ],
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            ),
+            content=ft.Container(
+                content=ft.Column(
+                    controls=[
+                        ft.Text(p["nombre"], size=13, weight=ft.FontWeight.BOLD, color=p_c["text"], text_align=ft.TextAlign.CENTER),
+                        ft.Text(
+                            f"Stock: {p['cantidad']} u. • Venta: {precios['precio_base_str']} • BCV: {precios['precio_venta_bcv_usd_str']}",
+                            size=11,
+                            color=p_c["subtext"],
+                            text_align=ft.TextAlign.CENTER,
+                        ),
+                        ft.Row(controls=[contenedor_preview], alignment=ft.MainAxisAlignment.CENTER),
+                        ft.FilledButton(
+                            content="Elegir Foto de Galería / PC",
+                            icon=ft.Icons.ADD_A_PHOTO_ROUNDED,
+                            bgcolor="#0D9488",
+                            color=ft.Colors.WHITE,
+                            height=40,
+                            on_click=lambda ev: lanzar_selector_imagen(p["sku"], aplicar_nueva_imagen),
+                        ),
+                        ft.Row(
+                            controls=[
+                                in_url_img,
+                                ft.IconButton(
+                                    icon=ft.Icons.CHECK_CIRCLE_ROUNDED,
+                                    icon_color="#0D9488",
+                                    tooltip="Aplicar enlace URL de imagen",
+                                    on_click=guardar_url_manual,
+                                ),
+                            ],
+                            spacing=4,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        ),
+                        ft.Row(
+                            controls=[
+                                btn_quitar_foto,
+                                ft.TextButton(content="Cerrar", on_click=lambda ev: (page.pop_dialog(), page.update())),
+                            ],
+                            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        ),
+                    ],
+                    spacing=8,
+                    horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+                    scroll=ft.ScrollMode.ADAPTIVE,
+                    tight=True,
+                ),
+                width=obtener_ancho_modal(),
+            ),
+            actions=[],
+        )
+        page.show_dialog(dlg_img)
 
     # =========================================================================
     # PANEL DE TASAS Y MULTIPLICADOR GLOBAL (BCV + BASE 1100 EDITABLE)
@@ -466,20 +701,37 @@ def main(page: ft.Page):
         )
         page.update()
 
+    btn_editar_tasa_inline = ft.Container(
+        content=ft.Row(
+            controls=[
+                ft.Icon(ft.Icons.TUNE_ROUNDED, size=13, color="#0F766E"),
+                ft.Text("Editar Tasa", size=10, weight=ft.FontWeight.BOLD, color="#0F766E"),
+            ],
+            spacing=4,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+        bgcolor="#CCFBF1",
+        border=ft.Border.all(1, "#5EEAD4"),
+        border_radius=14,
+        padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+        ink=True,
+        tooltip="Editar Tasa Dólar BCV y Multiplicador Global (1100)",
+        on_click=abrir_modal_tasas,
+    )
+
     card_tasa_dolar = ft.Container(
         content=ft.Column(
             controls=[
-                # Fila superior: título + estado a la izquierda, botón recarga en la esquina superior derecha
                 ft.Row(
                     controls=[
                         ft.Row(
                             controls=[
-                                ft.Icon(ft.Icons.CURRENCY_EXCHANGE_ROUNDED, color="#0284C7", size=18),
+                                ft.Icon(ft.Icons.CURRENCY_EXCHANGE_ROUNDED, color="#0D9488", size=18),
                                 ft.Text(
                                     "TASAS DEL DÓLAR Y MULTIPLICADOR",
                                     size=11,
                                     weight=ft.FontWeight.BOLD,
-                                    color="#0284C7",
+                                    color="#0D9488",
                                     expand_loose=True,
                                     max_lines=1,
                                     overflow=ft.TextOverflow.ELLIPSIS,
@@ -490,12 +742,15 @@ def main(page: ft.Page):
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
                             expand=True,
                         ),
-                        btn_sync_api,
+                        ft.Row(
+                            controls=[btn_editar_tasa_inline, btn_sync_api],
+                            spacing=4,
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                        ),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 ),
-                # Cuerpo en una sola pasada (Row sin ResponsiveRow)
                 ft.Row(
                     controls=[
                         ft.Column(controls=[lbl_titulo_bcv, txt_tasa_bcv], spacing=1, expand=True),
@@ -508,13 +763,13 @@ def main(page: ft.Page):
             spacing=3,
         ),
         bgcolor=ft.Colors.WHITE,
-        border=ft.Border.all(1, "#E2E8F0"),
-        border_radius=12,
+        border=ft.Border.all(1, "#D8E2EE"),
+        border_radius=13,
         padding=ft.Padding.symmetric(horizontal=12, vertical=6),
         scale=1.0,
         animate=ft.Animation(180, ft.AnimationCurve.EASE_OUT),
         animate_scale=ft.Animation(180, ft.AnimationCurve.EASE_OUT_CUBIC),
-        tooltip="Panel de Tasa Oficial BCV y Multiplicador Global. Usa el botón de recarga para actualizar desde Internet.",
+        tooltip="Panel de Tasa Oficial BCV y Multiplicador Global.",
         on_hover=on_hover_tasa_card,
     )
 
@@ -829,17 +1084,17 @@ def main(page: ft.Page):
     def actualizar_estilo_chips():
         p_col = pal()
         cat = estado["categoria_filtro"]
-        btn_chip_todos.bgcolor = "#0F172A" if cat == "todos" else p_col["chip_inactive_bg"]
+        btn_chip_todos.bgcolor = "#0F766E" if cat == "todos" else p_col["chip_inactive_bg"]
         btn_chip_todos.content.color = ft.Colors.WHITE if cat == "todos" else p_col["chip_inactive_txt"]
-        btn_chip_todos.border = ft.Border.all(1, p_col["border"])
+        btn_chip_todos.border = ft.Border.all(1, "#0F766E" if cat == "todos" else p_col["border"])
 
         btn_chip_stock.bgcolor = "#059669" if cat == "stock" else p_col["chip_inactive_bg"]
         btn_chip_stock.content.color = ft.Colors.WHITE if cat == "stock" else p_col["chip_inactive_txt"]
-        btn_chip_stock.border = ft.Border.all(1, p_col["border"])
+        btn_chip_stock.border = ft.Border.all(1, "#059669" if cat == "stock" else p_col["border"])
 
-        btn_chip_agotados.bgcolor = "#DC2626" if cat == "agotados" else p_col["chip_inactive_bg"]
+        btn_chip_agotados.bgcolor = "#E11D48" if cat == "agotados" else p_col["chip_inactive_bg"]
         btn_chip_agotados.content.color = ft.Colors.WHITE if cat == "agotados" else p_col["chip_inactive_txt"]
-        btn_chip_agotados.border = ft.Border.all(1, p_col["border"])
+        btn_chip_agotados.border = ft.Border.all(1, "#E11D48" if cat == "agotados" else p_col["border"])
 
     def cambiar_filtro_categoria(categoria: str):
         estado["categoria_filtro"] = categoria
@@ -864,8 +1119,8 @@ def main(page: ft.Page):
 
     btn_chip_todos = ft.Container(
         content=ft.Text("Todos (A-Z)", size=11, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
-        bgcolor="#0F172A",
-        border=ft.Border.all(1, "#CBD5E1"),
+        bgcolor="#0F766E",
+        border=ft.Border.all(1, "#0F766E"),
         border_radius=18,
         padding=ft.Padding.symmetric(horizontal=10, vertical=4),
         scale=1.0,
@@ -1056,9 +1311,12 @@ def main(page: ft.Page):
         articulos = res["total_articulos"]
 
         if "btn_calculadora_ref" in estado and estado["btn_calculadora_ref"] is not None:
-            estado["btn_calculadora_ref"].content = (
-                f"Calculadora de productos ({unidades})" if unidades > 0 else "Calculadora de productos"
-            )
+            ctrl_ref = estado["btn_calculadora_ref"]
+            texto_calc = f"Calculadora ({unidades})" if unidades > 0 else "Calculadora"
+            if hasattr(ctrl_ref, "value"):
+                ctrl_ref.value = texto_calc
+            else:
+                ctrl_ref.content = texto_calc
 
         if unidades > 0:
             barra_carrito_flotante.visible = True
@@ -1195,182 +1453,277 @@ def main(page: ft.Page):
         page.show_dialog(dlg)
 
     def crear_slot_tarjeta(indice: int) -> Dict[str, Any]:
-        """Pre-construye una ranura de tarjeta reutilizable (sin ResponsiveRow ni recreación en cada filtro)."""
+        """Pre-construye una tarjeta moderna con banda superior petróleo, imagen lateral y distribución limpia."""
         slot: Dict[str, Any] = {"indice": indice, "producto_id": None, "datos": None}
 
-        icono_seccion = ft.Icon(ft.Icons.CHECK_CIRCLE_ROUNDED, size=15, color="#15803D")
-        txt_seccion = ft.Text("", size=12, weight=ft.FontWeight.BOLD, color="#15803D")
+        icono_seccion = ft.Icon(ft.Icons.CHECK_CIRCLE_ROUNDED, size=15, color="#0F766E")
+        txt_seccion = ft.Text("", size=12, weight=ft.FontWeight.BOLD, color="#0F766E")
         banner_seccion = ft.Container(
             content=ft.Row(
                 controls=[icono_seccion, txt_seccion],
                 spacing=6,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
-            bgcolor="#ECFDF5",
-            border_radius=8,
-            padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+            bgcolor="#CCFBF1",
+            border_radius=10,
+            padding=ft.Padding.symmetric(horizontal=12, vertical=6),
             visible=False,
         )
 
-        txt_sku = ft.Text("", size=11, weight=ft.FontWeight.BOLD, color="#1E40AF")
+        # Banda superior moderna al estilo catálogo profesional: [SKU - NOMBRE] + [STOCK]
+        txt_sku = ft.Text("", size=11, weight=ft.FontWeight.BOLD, color="#99F6E4")
         badge_sku = ft.Container(
             content=txt_sku,
-            bgcolor="#DBEAFE",
+            bgcolor="#134E4A",
             border_radius=6,
-            padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+            padding=ft.Padding.symmetric(horizontal=7, vertical=2),
             tooltip="Código SKU identificador del artículo",
         )
-
-        txt_stock = ft.Text("", size=11, weight=ft.FontWeight.BOLD, color="#15803D")
+        txt_nombre = ft.Text(
+            "",
+            size=13,
+            weight=ft.FontWeight.BOLD,
+            color=ft.Colors.WHITE,
+            max_lines=2,
+            overflow=ft.TextOverflow.ELLIPSIS,
+            expand=True,
+        )
+        txt_stock = ft.Text("", size=10, weight=ft.FontWeight.BOLD, color="#065F46")
         badge_stock = ft.Container(
             content=txt_stock,
-            bgcolor="#DCFCE7",
-            border_radius=6,
+            bgcolor="#A7F3D0",
+            border_radius=12,
             padding=ft.Padding.symmetric(horizontal=8, vertical=3),
             tooltip="Disponibilidad actual en inventario",
         )
 
-        txt_ubic = ft.Text("", size=11, weight=ft.FontWeight.W_600, color="#6B21A8")
+        header_card = ft.Container(
+            content=ft.Row(
+                controls=[
+                    badge_sku,
+                    txt_nombre,
+                    badge_stock,
+                ],
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            bgcolor="#0F766E",
+            padding=ft.Padding.symmetric(horizontal=12, vertical=9),
+            border_radius=ft.BorderRadius.only(top_left=13, top_right=13),
+        )
+
+        # Recuadro de Imagen del Producto (izquierda) con soporte de Foto real o Ícono + Zoom/Subida
+        img_prod = ft.Image(
+            src="logo_rem.png",
+            width=84,
+            height=84,
+            fit=ft.BoxFit.COVER,
+            border_radius=10,
+            visible=False,
+        )
+        icono_placeholder_img = ft.Icon(ft.Icons.INVENTORY_2_OUTLINED, size=34, color="#0D9488")
+        lbl_placeholder_img = ft.Text("+ Foto", size=10, weight=ft.FontWeight.W_600, color="#64748B")
+        placeholder_prod = ft.Column(
+            controls=[icono_placeholder_img, lbl_placeholder_img],
+            alignment=ft.MainAxisAlignment.CENTER,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            spacing=2,
+            visible=True,
+        )
+        box_imagen_prod = ft.Container(
+            content=ft.Stack(
+                controls=[placeholder_prod, img_prod],
+                alignment=ft.Alignment.CENTER,
+            ),
+            width=86,
+            height=86,
+            bgcolor="#F1F5F9",
+            border=ft.Border.all(1, "#CBD5E1"),
+            border_radius=11,
+            alignment=ft.Alignment.CENTER,
+            clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+            ink=True,
+            tooltip="Toca para ver la imagen en grande o subir/cambiar la foto del producto",
+            on_click=lambda e, s=slot: abrir_visor_imagen_producto(s["producto_id"]),
+        )
+
+        txt_desc = ft.Text("", size=11, color="#334155", weight=ft.FontWeight.W_500, expand=True)
+        txt_ubic = ft.Text("", size=10, weight=ft.FontWeight.W_600, color="#6D28D9")
         badge_ubic = ft.Container(
             content=txt_ubic,
             bgcolor="#F3E8FF",
             border_radius=6,
-            padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+            padding=ft.Padding.symmetric(horizontal=7, vertical=2),
             tooltip="Ubicación física o responsable asignado",
             visible=False,
         )
 
-        btn_carrito_card = ft.TextButton(
-            content="+ Carrito",
-            icon=ft.Icons.ADD_SHOPPING_CART_ROUNDED,
-            icon_color="#059669",
-            tooltip="Añadir 1 unidad de este producto a la Calculadora de productos",
-            on_click=lambda e, s=slot: agregar_al_carrito_desde_tarjeta(s["producto_id"]),
-        )
-        btn_editar = ft.TextButton(
-            content="Editar",
-            icon=ft.Icons.EDIT_OUTLINED,
-            icon_color="#0284C7",
-            tooltip="Editar nombre, precio, stock o ubicación de este artículo",
-            on_click=lambda e, s=slot: abrir_modal_detalle(s["producto_id"]) if s["producto_id"] else None,
-        )
-        btn_eliminar = ft.TextButton(
-            content="Eliminar",
-            icon=ft.Icons.DELETE_OUTLINE_ROUNDED,
-            icon_color="#DC2626",
-            tooltip="Eliminar permanentemente este artículo del inventario",
-            on_click=lambda e, s=slot: confirmar_eliminar_producto(s["producto_id"]) if s["producto_id"] else None,
-        )
-
-        txt_nombre = ft.Text("", size=14, weight=ft.FontWeight.W_700, color="#0F172A")
-        txt_desc = ft.Text("", size=12, color="#334155", weight=ft.FontWeight.W_500)
-        divider = ft.Divider(height=1, color="#E2E8F0")
-
-        # Bloque 1: Precio Venta ($)
-        lbl_precio_venta = ft.Text("PRECIO VENTA ($)", size=10, color="#64748B", weight=ft.FontWeight.W_600)
+        # Bloques de Precios distribuidos limpiamente a la derecha de la imagen
+        lbl_precio_venta = ft.Text("VENTA ($)", size=9, color="#64748B", weight=ft.FontWeight.BOLD)
         txt_precio_venta = ft.Text("", size=14, weight=ft.FontWeight.BOLD, color="#0F172A")
-        txt_costo = ft.Text("", size=10, color="#64748B")
+        txt_costo = ft.Text("", size=9, color="#64748B")
         col_base = ft.Container(
             content=ft.Column(controls=[lbl_precio_venta, txt_precio_venta, txt_costo], spacing=1),
-            padding=6,
+            bgcolor="#F8FAFC",
+            border=ft.Border.all(1, "#E2E8F0"),
+            border_radius=9,
+            padding=ft.Padding.symmetric(horizontal=8, vertical=5),
             expand=True,
             tooltip="Precio base de venta en divisas ($) y costo unitario",
         )
 
-        # Bloque 2: Multiplicación (USD × 1100 o valor global)
-        lbl_mult_titulo = ft.Text("MULTIPL.", size=10, color="#92400E", weight=ft.FontWeight.BOLD)
-        txt_mult_bs = ft.Text("", size=13, weight=ft.FontWeight.BOLD, color="#92400E")
-        lbl_mult_sub = ft.Text("Base Bs. Reposición", size=10, color="#64748B")
+        lbl_mult_titulo = ft.Text("MULTIPL.", size=9, color="#B45309", weight=ft.FontWeight.BOLD)
+        txt_mult_bs = ft.Text("", size=12, weight=ft.FontWeight.BOLD, color="#B45309")
+        lbl_mult_sub = ft.Text("Reposición Bs.", size=9, color="#64748B")
         box_mult = ft.Container(
             content=ft.Column(controls=[lbl_mult_titulo, txt_mult_bs, lbl_mult_sub], spacing=1),
-            bgcolor="#FEF3C7",
-            border=ft.Border.all(1, "#F59E0B"),
-            border_radius=8,
-            padding=6,
+            bgcolor="#FFFBEB",
+            border=ft.Border.all(1, "#FBBF24"),
+            border_radius=9,
+            padding=ft.Padding.symmetric(horizontal=8, vertical=5),
             expand=True,
-            tooltip="Monto total en Bolívares calculado con el multiplicador global",
+            tooltip="Monto en Bolívares calculado con el multiplicador global",
         )
 
-        # Bloque 3: Precio Ajustado BCV ($)
-        lbl_bcv_titulo = ft.Text("AJUSTADO BCV ($)", size=10, color="#047857", weight=ft.FontWeight.BOLD)
+        lbl_bcv_titulo = ft.Text("AJUSTADO BCV ($)", size=9, color="#047857", weight=ft.FontWeight.BOLD)
         txt_bcv_usd = ft.Text("", size=14, weight=ft.FontWeight.BOLD, color="#047857")
         box_bcv = ft.Container(
-            content=ft.Column(
+            content=ft.Row(
                 controls=[lbl_bcv_titulo, txt_bcv_usd],
-                spacing=2,
-                alignment=ft.MainAxisAlignment.CENTER,
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
             bgcolor="#ECFDF5",
-            border=ft.Border.all(1, "#6EE7B7"),
-            border_radius=8,
-            padding=6,
-            expand=True,
-            alignment=ft.Alignment.CENTER_LEFT,
-            tooltip="Precio ajustado en dólares referido a tasa BCV según el multiplicador global",
+            border=ft.Border.all(1, "#34D399"),
+            border_radius=9,
+            padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+            tooltip="Precio ajustado en dólares referido a tasa BCV",
         )
 
-        # Bloque 4: Control rápido de stock (- / +)
-        lbl_stock_titulo = ft.Text("STOCK", size=10, color="#64748B", weight=ft.FontWeight.W_600)
-        txt_cant_rapida = ft.Text("0", size=14, weight=ft.FontWeight.BOLD, color="#0F172A")
+        divider = ft.Divider(height=1, color="#E2E8F0")
+
+        # Barra inferior de acciones bien distribuida: Stock a la izquierda + Botones claros a la derecha
+        lbl_stock_titulo = ft.Text("CANT:", size=10, color="#64748B", weight=ft.FontWeight.BOLD)
+        txt_cant_rapida = ft.Text("0", size=13, weight=ft.FontWeight.BOLD, color="#0F172A")
         btn_menos = ft.IconButton(
             icon=ft.Icons.REMOVE_CIRCLE_OUTLINE,
             icon_color="#64748B",
-            icon_size=22,
+            icon_size=20,
+            width=30,
+            height=30,
+            padding=0,
             tooltip="Restar 1 unidad al stock actual",
             on_click=lambda e, s=slot: ajustar_stock_rapido_slot(s, -1),
         )
         btn_mas = ft.IconButton(
             icon=ft.Icons.ADD_CIRCLE_OUTLINE,
-            icon_color="#0284C7",
-            icon_size=22,
+            icon_color="#0D9488",
+            icon_size=20,
+            width=30,
+            height=30,
+            padding=0,
             tooltip="Sumar 1 unidad al stock actual",
             on_click=lambda e, s=slot: ajustar_stock_rapido_slot(s, 1),
         )
-        col_stock_ctrl = ft.Container(
-            content=ft.Column(
-                controls=[
-                    lbl_stock_titulo,
-                    ft.Row(
-                        controls=[btn_menos, txt_cant_rapida, btn_mas],
-                        spacing=0,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                    ),
-                ],
-                spacing=0,
+
+        btn_foto_card = ft.IconButton(
+            icon=ft.Icons.ADD_A_PHOTO_OUTLINED,
+            icon_color="#0D9488",
+            icon_size=18,
+            width=32,
+            height=32,
+            padding=0,
+            tooltip="Ver o cambiar la imagen de este producto",
+            on_click=lambda e, s=slot: abrir_visor_imagen_producto(s["producto_id"]),
+        )
+        btn_carrito_card = ft.FilledTonalButton(
+            content="+ Carrito",
+            icon=ft.Icons.ADD_SHOPPING_CART_ROUNDED,
+            height=30,
+            style=ft.ButtonStyle(
+                padding=ft.Padding.symmetric(horizontal=9, vertical=0),
+                text_style=ft.TextStyle(size=11, weight=ft.FontWeight.BOLD),
             ),
-            padding=ft.Padding.only(left=4, top=2),
-            expand=True,
+            tooltip="Añadir 1 unidad a la Calculadora de productos",
+            on_click=lambda e, s=slot: agregar_al_carrito_desde_tarjeta(s["producto_id"]),
+        )
+        btn_editar = ft.IconButton(
+            icon=ft.Icons.EDIT_OUTLINED,
+            icon_color="#0284C7",
+            icon_size=19,
+            width=32,
+            height=32,
+            padding=0,
+            tooltip="Editar datos, precios o imagen del artículo",
+            on_click=lambda e, s=slot: abrir_modal_detalle(s["producto_id"]) if s["producto_id"] else None,
+        )
+        btn_eliminar = ft.IconButton(
+            icon=ft.Icons.DELETE_OUTLINE_ROUNDED,
+            icon_color="#E11D48",
+            icon_size=19,
+            width=32,
+            height=32,
+            padding=0,
+            tooltip="Eliminar permanentemente este artículo",
+            on_click=lambda e, s=slot: confirmar_eliminar_producto(s["producto_id"]) if s["producto_id"] else None,
         )
 
-        tarjeta = ft.Container(
+        cuerpo_card = ft.Container(
             content=ft.Column(
                 controls=[
                     ft.Row(
                         controls=[
-                            ft.Row(controls=[badge_sku, badge_stock, badge_ubic], spacing=6),
-                            ft.Row(controls=[btn_carrito_card, btn_editar, btn_eliminar], spacing=0),
+                            box_imagen_prod,
+                            ft.Column(
+                                controls=[
+                                    ft.Row(
+                                        controls=[txt_desc, badge_ubic],
+                                        spacing=6,
+                                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                                    ),
+                                    ft.Row(controls=[col_base, box_mult], spacing=6),
+                                    box_bcv,
+                                ],
+                                spacing=5,
+                                expand=True,
+                            ),
+                        ],
+                        spacing=10,
+                        vertical_alignment=ft.CrossAxisAlignment.START,
+                    ),
+                    divider,
+                    ft.Row(
+                        controls=[
+                            ft.Row(
+                                controls=[lbl_stock_titulo, btn_menos, txt_cant_rapida, btn_mas],
+                                spacing=2,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            ),
+                            ft.Row(
+                                controls=[btn_carrito_card, btn_foto_card, btn_editar, btn_eliminar],
+                                spacing=3,
+                                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            ),
                         ],
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         wrap=True,
                     ),
-                    txt_nombre,
-                    txt_desc,
-                    divider,
-                    ft.Column(
-                        controls=[
-                            ft.Row(controls=[col_base, box_mult], spacing=6),
-                            ft.Row(controls=[box_bcv, col_stock_ctrl], spacing=6),
-                        ],
-                        spacing=6,
-                    ),
                 ],
-                spacing=5,
+                spacing=7,
+            ),
+            padding=ft.Padding.symmetric(horizontal=11, vertical=9),
+        )
+
+        tarjeta = ft.Container(
+            content=ft.Column(
+                controls=[header_card, cuerpo_card],
+                spacing=0,
             ),
             bgcolor=ft.Colors.WHITE,
-            border=ft.Border.all(1, "#E2E8F0"),
-            border_radius=12,
-            padding=12,
+            border=ft.Border.all(1, "#D8E2EE"),
+            border_radius=14,
+            clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
             animate=ft.Animation(180, ft.AnimationCurve.EASE_OUT),
         )
 
@@ -1394,6 +1747,7 @@ def main(page: ft.Page):
             {
                 "contenedor_raiz": contenedor_raiz,
                 "tarjeta": tarjeta,
+                "header_card": header_card,
                 "banner_seccion": banner_seccion,
                 "icono_seccion": icono_seccion,
                 "txt_seccion": txt_seccion,
@@ -1403,11 +1757,18 @@ def main(page: ft.Page):
                 "txt_stock": txt_stock,
                 "badge_ubic": badge_ubic,
                 "txt_ubic": txt_ubic,
+                "box_imagen_prod": box_imagen_prod,
+                "img_prod": img_prod,
+                "placeholder_prod": placeholder_prod,
+                "icono_placeholder_img": icono_placeholder_img,
+                "lbl_placeholder_img": lbl_placeholder_img,
+                "btn_foto_card": btn_foto_card,
                 "btn_carrito_card": btn_carrito_card,
                 "btn_editar": btn_editar,
                 "txt_nombre": txt_nombre,
                 "txt_desc": txt_desc,
                 "divider": divider,
+                "col_base": col_base,
                 "lbl_precio_venta": lbl_precio_venta,
                 "txt_precio_venta": txt_precio_venta,
                 "txt_costo": txt_costo,
@@ -1427,7 +1788,7 @@ def main(page: ft.Page):
         return slot
 
     def poblar_slot_tarjeta(slot: Dict[str, Any], p: Dict[str, Any], p_col: Dict[str, str], t_bcv: float, t_repo: float):
-        """Actualiza in-place las propiedades de una ranura del pool sin recrear widgets."""
+        """Actualiza in-place las propiedades de la tarjeta moderna y su imagen sin recrear widgets."""
         cant = p["cantidad"]
         es_disponible = cant > 0
         precios = database.calcular_precios_producto(p, t_bcv, t_repo)
@@ -1437,13 +1798,36 @@ def main(page: ft.Page):
         slot["producto_id"] = p["id"]
         slot["datos"] = p
 
+        slot["header_card"].bgcolor = p_col["card_hdr_stock"] if es_disponible else p_col["card_hdr_zero"]
         slot["txt_sku"].value = p["sku"]
-        slot["txt_sku"].color = p_col["sku_txt"]
-        slot["badge_sku"].bgcolor = p_col["sku_bg"]
+        slot["txt_sku"].color = "#CCFBF1" if es_disponible else "#E2E8F0"
+        slot["badge_sku"].bgcolor = "#115E59" if es_disponible else "#334155"
 
-        slot["txt_stock"].value = f"{cant} en stock" if es_disponible else "Agotado (0)"
-        slot["txt_stock"].color = "#15803D" if es_disponible else "#B91C1C"
-        slot["badge_stock"].bgcolor = "#DCFCE7" if es_disponible else "#FEE2E2"
+        slot["txt_nombre"].value = p["nombre"]
+        slot["txt_nombre"].color = ft.Colors.WHITE
+
+        slot["txt_stock"].value = f"{cant} DISP." if es_disponible else "AGOTADO"
+        slot["txt_stock"].color = "#065F46" if es_disponible else "#9F1239"
+        slot["badge_stock"].bgcolor = "#A7F3D0" if es_disponible else "#FECDD3"
+
+        # Imagen del producto o ícono inteligente de categoría
+        src_img = database.obtener_src_imagen_producto(p.get("imagen_ruta"))
+        slot["box_imagen_prod"].bgcolor = p_col["img_bg"]
+        slot["box_imagen_prod"].border = ft.Border.all(1, p_col["accent"] if src_img is not None else p_col["border"])
+        if src_img is not None:
+            slot["img_prod"].src = src_img
+            slot["img_prod"].visible = True
+            slot["placeholder_prod"].visible = False
+            slot["btn_foto_card"].icon = ft.Icons.PHOTO_ROUNDED
+            slot["btn_foto_card"].icon_color = p_col["accent"]
+        else:
+            slot["img_prod"].visible = False
+            slot["placeholder_prod"].visible = True
+            slot["icono_placeholder_img"].icon = obtener_icono_categoria_producto(p["nombre"])
+            slot["icono_placeholder_img"].color = p_col["accent"]
+            slot["lbl_placeholder_img"].color = p_col["muted"]
+            slot["btn_foto_card"].icon = ft.Icons.ADD_A_PHOTO_OUTLINED
+            slot["btn_foto_card"].icon_color = p_col["muted"]
 
         ubic = p.get("ubicacion_nota")
         if ubic:
@@ -1458,19 +1842,18 @@ def main(page: ft.Page):
         puede_comprar = es_disponible and precios["tiene_precio"]
         slot["btn_carrito_card"].visible = puede_comprar
         if puede_comprar:
-            slot["btn_carrito_card"].content = f"En carrito ({en_carr})" if en_carr > 0 else "+ Carrito"
+            slot["btn_carrito_card"].content = f"Carrito ({en_carr})" if en_carr > 0 else "+ Carrito"
             slot["btn_carrito_card"].icon = (
                 ft.Icons.SHOPPING_CART_ROUNDED if en_carr > 0 else ft.Icons.ADD_SHOPPING_CART_ROUNDED
             )
-            slot["btn_carrito_card"].icon_color = "#059669"
 
-        slot["btn_editar"].icon_color = p_col["accent"]
-        slot["txt_nombre"].value = p["nombre"]
-        slot["txt_nombre"].color = p_col["text"]
+        slot["btn_editar"].icon_color = "#0284C7" if not estado["modo_oscuro"] else "#38BDF8"
         slot["txt_desc"].value = f"📋 {desc_corta}"
         slot["txt_desc"].color = p_col["subtext"]
         slot["divider"].color = p_col["border"]
 
+        slot["col_base"].bgcolor = p_col["card_sec"]
+        slot["col_base"].border = ft.Border.all(1, p_col["border"])
         slot["lbl_precio_venta"].color = p_col["muted"]
         slot["txt_precio_venta"].value = precios["precio_base_str"]
         slot["txt_precio_venta"].color = p_col["text"]
@@ -1621,6 +2004,72 @@ def main(page: ft.Page):
         in_costo = ft.TextField(label="Costo Base ($)", hint_text="4.50", keyboard_type=ft.KeyboardType.NUMBER, border_radius=8, content_padding=10, expand=True)
         in_ubicacion = ft.TextField(label="Ubicación / Nota", hint_text="Depósito, BRIAN...", border_radius=8, content_padding=10, expand=True)
 
+        estado_img_nuevo = {"ruta": None}
+        box_prev_nuevo = ft.Container(
+            content=ft.Icon(ft.Icons.IMAGE_OUTLINED, color=p_col["accent"], size=26),
+            width=54,
+            height=54,
+            bgcolor=p_col["img_bg"],
+            border=ft.Border.all(1, p_col["border"]),
+            border_radius=10,
+            alignment=ft.Alignment.CENTER,
+            clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+        )
+        lbl_estado_img_nuevo = ft.Text("Sin foto seleccionada", size=11, color=p_col["muted"])
+        btn_quitar_img_nuevo = ft.IconButton(
+            icon=ft.Icons.DELETE_OUTLINE_ROUNDED,
+            icon_color="#DC2626",
+            icon_size=18,
+            visible=False,
+            tooltip="Quitar foto seleccionada",
+        )
+
+        def actualizar_prev_img_nuevo(ruta_sel: Optional[str]):
+            estado_img_nuevo["ruta"] = ruta_sel
+            src_n = database.obtener_src_imagen_producto(ruta_sel)
+            btn_quitar_img_nuevo.visible = bool(ruta_sel)
+            if src_n is not None:
+                box_prev_nuevo.content = ft.Image(src=src_n, width=54, height=54, fit=ft.BoxFit.COVER, border_radius=9)
+                lbl_estado_img_nuevo.value = "Foto lista para guardar"
+                lbl_estado_img_nuevo.color = "#0D9488"
+            else:
+                box_prev_nuevo.content = ft.Icon(ft.Icons.IMAGE_OUTLINED, color=p_col["accent"], size=26)
+                lbl_estado_img_nuevo.value = "Sin foto seleccionada"
+                lbl_estado_img_nuevo.color = p_col["muted"]
+            page.update()
+
+        btn_quitar_img_nuevo.on_click = lambda ev: actualizar_prev_img_nuevo(None)
+
+        fila_selector_img_nuevo = ft.Container(
+            content=ft.Row(
+                controls=[
+                    box_prev_nuevo,
+                    ft.Column(
+                        controls=[
+                            ft.Text("Imagen del Producto", size=12, weight=ft.FontWeight.BOLD, color=p_col["text"]),
+                            lbl_estado_img_nuevo,
+                        ],
+                        spacing=2,
+                        expand=True,
+                    ),
+                    ft.FilledTonalButton(
+                        content="Elegir Foto",
+                        icon=ft.Icons.ADD_A_PHOTO_OUTLINED,
+                        height=32,
+                        style=compact_btn_style,
+                        on_click=lambda ev: lanzar_selector_imagen(in_sku.value or sku_sugerido, actualizar_prev_img_nuevo),
+                    ),
+                    btn_quitar_img_nuevo,
+                ],
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            bgcolor=p_col["card_sec"],
+            border=ft.Border.all(1, p_col["border"]),
+            border_radius=10,
+            padding=8,
+        )
+
         txt_preview_calc = ft.Text("Vista previa: Sin precio", size=12, color=p_col["accent"], weight=ft.FontWeight.W_600)
 
         def parse_float(val):
@@ -1682,6 +2131,7 @@ def main(page: ft.Page):
                 costo=parse_float(in_costo.value),
                 ubicacion=(in_ubicacion.value or "").strip() or None,
                 descripcion=(in_desc_corta.value or "").strip() or None,
+                imagen_ruta=estado_img_nuevo["ruta"],
             )
 
             if exito:
@@ -1704,6 +2154,7 @@ def main(page: ft.Page):
             content=ft.Container(
                 content=ft.Column(
                     controls=[
+                        fila_selector_img_nuevo,
                         ft.Row([in_sku, in_cantidad], spacing=8),
                         ft.Row([in_nombre], spacing=8),
                         ft.Row([in_desc_corta], spacing=8),
@@ -1776,6 +2227,74 @@ def main(page: ft.Page):
         ed_costo = ft.TextField(label="Costo Base ($)", value=str(p["costo_usd"]) if p["costo_usd"] is not None else "", keyboard_type=ft.KeyboardType.NUMBER, border_radius=8, content_padding=10, expand=True)
         ed_ubicacion = ft.TextField(label="Ubicación / Nota", value=p["ubicacion_nota"] or "", border_radius=8, content_padding=10, expand=True)
 
+        estado_img_ed = {"ruta": p.get("imagen_ruta")}
+        box_prev_ed = ft.Container(
+            width=54,
+            height=54,
+            bgcolor=p_col["img_bg"],
+            border=ft.Border.all(1, p_col["border"]),
+            border_radius=10,
+            alignment=ft.Alignment.CENTER,
+            clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
+        )
+        lbl_estado_img_ed = ft.Text("", size=11)
+        btn_quitar_img_ed = ft.IconButton(
+            icon=ft.Icons.DELETE_OUTLINE_ROUNDED,
+            icon_color="#DC2626",
+            icon_size=18,
+            tooltip="Quitar foto del producto",
+        )
+
+        def refrescar_prev_ed():
+            src_e = database.obtener_src_imagen_producto(estado_img_ed["ruta"])
+            btn_quitar_img_ed.visible = bool(estado_img_ed["ruta"])
+            if src_e is not None:
+                box_prev_ed.content = ft.Image(src=src_e, width=54, height=54, fit=ft.BoxFit.COVER, border_radius=9)
+                lbl_estado_img_ed.value = "Con foto asignada"
+                lbl_estado_img_ed.color = "#0D9488"
+            else:
+                box_prev_ed.content = ft.Icon(obtener_icono_categoria_producto(p["nombre"]), color=p_col["accent"], size=26)
+                lbl_estado_img_ed.value = "Sin foto personalizada"
+                lbl_estado_img_ed.color = p_col["muted"]
+
+        def actualizar_prev_img_ed(nueva_r: Optional[str]):
+            estado_img_ed["ruta"] = nueva_r
+            refrescar_prev_ed()
+            page.update()
+
+        btn_quitar_img_ed.on_click = lambda ev: actualizar_prev_img_ed(None)
+        refrescar_prev_ed()
+
+        fila_selector_img_ed = ft.Container(
+            content=ft.Row(
+                controls=[
+                    box_prev_ed,
+                    ft.Column(
+                        controls=[
+                            ft.Text("Imagen del Producto", size=12, weight=ft.FontWeight.BOLD, color=p_col["text"]),
+                            lbl_estado_img_ed,
+                        ],
+                        spacing=2,
+                        expand=True,
+                    ),
+                    ft.FilledTonalButton(
+                        content="Cambiar Foto",
+                        icon=ft.Icons.ADD_A_PHOTO_OUTLINED,
+                        height=32,
+                        style=compact_btn_style,
+                        on_click=lambda ev: lanzar_selector_imagen(ed_sku.value or p["sku"], actualizar_prev_img_ed),
+                    ),
+                    btn_quitar_img_ed,
+                ],
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            bgcolor=p_col["card_sec"],
+            border=ft.Border.all(1, p_col["border"]),
+            border_radius=10,
+            padding=8,
+        )
+
         lbl_info_arbitraje = ft.Text("", size=12, color=p_col["accent"], weight=ft.FontWeight.W_600)
 
         def parse_float(val):
@@ -1833,6 +2352,7 @@ def main(page: ft.Page):
                 costo=parse_float(ed_costo.value),
                 ubicacion=(ed_ubicacion.value or "").strip() or None,
                 descripcion=(ed_desc_corta.value or "").strip() or None,
+                imagen_ruta=estado_img_ed["ruta"],
             )
 
             if exito:
@@ -1858,6 +2378,7 @@ def main(page: ft.Page):
             content=ft.Container(
                 content=ft.Column(
                     controls=[
+                        fila_selector_img_ed,
                         ft.Row([ed_sku, ed_cantidad], spacing=8),
                         ft.Row([ed_nombre], spacing=8),
                         ft.Row([ed_desc_corta], spacing=8),
@@ -3045,6 +3566,7 @@ def main(page: ft.Page):
                     ft.Container(
                         content=ft.Row(
                             controls=[
+                                construir_miniatura_producto(p, tamano=42),
                                 ft.Column(
                                     controls=[
                                         ft.Row(
@@ -3066,12 +3588,12 @@ def main(page: ft.Page):
                                 ),
                                 accion_derecha,
                             ],
-                            spacing=6,
+                            spacing=8,
                             vertical_alignment=ft.CrossAxisAlignment.CENTER,
                         ),
                         bgcolor=p_c["cart_bg"] if en_carr > 0 else p_c["card_sec"],
                         border=ft.Border.all(1, p_c["cart_border"] if en_carr > 0 else p_c["border"]),
-                        border_radius=8,
+                        border_radius=10,
                         padding=ft.Padding.symmetric(horizontal=8, vertical=6),
                     )
                 )
@@ -4110,6 +4632,7 @@ def main(page: ft.Page):
                     ft.Container(
                         content=ft.Row(
                             controls=[
+                                construir_miniatura_producto(p_i, tamano=34),
                                 ft.Text(f"[{p_i['sku']}] {p_i['nombre']}", size=11, weight=ft.FontWeight.W_600, color=p_c["text"], expand=True),
                                 ft.Text(c_i["precio_base_str"], size=11, weight=ft.FontWeight.BOLD, color="#4F46E5"),
                                 ft.Icon(ft.Icons.ADD_CIRCLE_ROUNDED, color="#059669", size=18),
@@ -4637,12 +5160,21 @@ def main(page: ft.Page):
 
         card_tasa_dolar.bgcolor = p_col["card"]
         card_tasa_dolar.border = ft.Border.all(1, p_col["border"])
+        btn_editar_tasa_inline.bgcolor = p_col["sku_bg"]
+        btn_editar_tasa_inline.border = ft.Border.all(1, p_col["accent"])
+        for ch_t in btn_editar_tasa_inline.content.controls:
+            ch_t.color = p_col["sku_txt"]
+        btn_importar_top.bgcolor = p_col["card"]
+        btn_importar_top.border = ft.Border.all(1, p_col["border"])
+        btn_importar_top.content.controls[0].color = p_col["accent"]
+        btn_importar_top.content.controls[1].color = p_col["text"]
+        btn_acerca_top.icon_color = p_col["subtext"]
         barra_paginacion.bgcolor = p_col["card"]
         barra_paginacion.border = ft.Border.all(1, p_col["border"])
         input_busqueda.bgcolor = p_col["card"]
         input_busqueda.border_color = p_col["border"]
         barra_navegacion.bgcolor = p_col["card"]
-        barra_navegacion.indicator_color = "#0C4A6E" if estado["modo_oscuro"] else "#E0F2FE"
+        barra_navegacion.indicator_color = "#134E4A" if estado["modo_oscuro"] else "#CCFBF1"
 
         for cont in kpi_containers:
             cont.bgcolor = p_col["card"]
@@ -4672,106 +5204,147 @@ def main(page: ft.Page):
     )
 
     # =========================================================================
-    # BARRA SUPERIOR DE ACCIONES Y PANEL COLAPSABLE ANIMADO
+    # CABECERA LIMPIA + CUADRÍCULA MODERNA DE MÓDULOS DE ACCIÓN (MEJOR DISTRIBUCIÓN)
     # =========================================================================
-    btn_editar_tasas = ft.FilledTonalButton(
-        content="Tasa / 1100",
-        icon=ft.Icons.CURRENCY_EXCHANGE_ROUNDED,
-        height=30,
-        style=compact_btn_style,
-        tooltip="Editar Tasa Dólar BCV y Multiplicador Global (1100)",
-        on_click=abrir_modal_tasas,
-    )
-
-    btn_importar = ft.FilledTonalButton(
-        content="Importar",
-        icon=ft.Icons.UPLOAD_FILE_ROUNDED,
-        height=30,
-        style=compact_btn_style,
+    btn_importar_top = ft.Container(
+        content=ft.Row(
+            controls=[
+                ft.Icon(ft.Icons.UPLOAD_FILE_ROUNDED, size=15, color="#0D9488"),
+                ft.Text("Importar", size=11, weight=ft.FontWeight.BOLD, color="#0F172A"),
+            ],
+            spacing=4,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+        bgcolor=ft.Colors.WHITE,
+        border=ft.Border.all(1, "#D8E2EE"),
+        border_radius=16,
+        padding=ft.Padding.symmetric(horizontal=10, vertical=5),
+        ink=True,
         tooltip="Importar productos masivamente desde CSV, SVG o TXT",
         on_click=abrir_modal_importar,
     )
 
-    btn_exportar = ft.FilledTonalButton(
-        content="PDF / Imprimir",
-        icon=ft.Icons.PRINT_ROUNDED,
-        height=30,
-        style=compact_btn_style,
-        tooltip="Exportar o imprimir el listado de inventario en PDF / HTML",
-        on_click=abrir_modal_exportacion,
-    )
-
-    btn_nuevo = ft.FilledButton(
-        content="Nuevo",
-        icon=ft.Icons.ADD_ROUNDED,
-        bgcolor="#0284C7",
-        color=ft.Colors.WHITE,
-        height=30,
-        style=compact_btn_style,
-        tooltip="Registrar un nuevo artículo en el inventario",
-        on_click=abrir_modal_nuevo_producto,
-    )
-
-    btn_acerca_de = ft.FilledTonalButton(
-        content="Acerca de",
+    btn_acerca_top = ft.IconButton(
         icon=ft.Icons.INFO_OUTLINE_ROUNDED,
-        height=30,
-        style=compact_btn_style,
+        icon_color="#334155",
+        icon_size=19,
+        width=32,
+        height=32,
+        padding=0,
         tooltip="Acerca de REM: información del sistema, autor, copyright y versión v1.3",
         on_click=abrir_modal_acerca_de,
     )
 
-    btn_calculadora = ft.FilledButton(
-        content="Calculadora de productos",
-        icon=ft.Icons.SHOPPING_CART_CHECKOUT_ROUNDED,
-        bgcolor="#059669",
-        color=ft.Colors.WHITE,
-        height=30,
-        style=compact_btn_style,
-        tooltip="Abrir Calculadora de productos: sumar artículos al carrito, descontar stock y generar ticket o factura fiscal (+16%)",
-        on_click=lambda e: abrir_modal_calculadora_productos(e, tab_inicial="carrito"),
-    )
-    estado["btn_calculadora_ref"] = btn_calculadora
-
-    btn_facturacion = ft.FilledButton(
-        content="Facturación",
-        icon=ft.Icons.RECEIPT_LONG_ROUNDED,
-        bgcolor="#4F46E5",
-        color=ft.Colors.WHITE,
-        height=30,
-        style=compact_btn_style,
-        tooltip="Generar Factura con formato estándar de Venezuela (datos del cliente, celdas dinámicas y Valor Total)",
-        on_click=lambda e: abrir_modal_factura_venezuela(e),
-    )
-
     barra_superior = ft.Row(
         controls=[
-            ft.Row(controls=[icono_app, txt_titulo_app], spacing=6),
             ft.Row(
                 controls=[
-                    btn_tema,
-                    btn_calculadora,
-                    btn_facturacion,
-                    btn_editar_tasas,
-                    btn_importar,
-                    btn_exportar,
-                    btn_nuevo,
-                    btn_acerca_de,
+                    icono_app,
+                    txt_titulo_app,
+                    ft.Container(
+                        content=ft.Text("PRO", size=9, weight=ft.FontWeight.BOLD, color="#0F766E"),
+                        bgcolor="#CCFBF1",
+                        border_radius=8,
+                        padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+                    ),
                 ],
-                spacing=5,
-                run_spacing=4,
-                wrap=True,
+                spacing=6,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            ft.Row(
+                controls=[btn_importar_top, btn_tema, btn_acerca_top],
+                spacing=4,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
         ],
         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
         vertical_alignment=ft.CrossAxisAlignment.CENTER,
-        wrap=True,
     )
+
+    def crear_tile_modulo(texto: str, icono, color_bg: str, tooltip_txt: str, on_click_cb):
+        lbl_t = ft.Text(texto, size=12, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
+        tile = ft.Container(
+            content=ft.Row(
+                controls=[
+                    ft.Icon(icono, color=ft.Colors.WHITE, size=19),
+                    lbl_t,
+                ],
+                spacing=7,
+                alignment=ft.MainAxisAlignment.CENTER,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            bgcolor=color_bg,
+            border_radius=11,
+            height=40,
+            padding=ft.Padding.symmetric(horizontal=10, vertical=0),
+            expand=True,
+            scale=1.0,
+            animate_scale=ft.Animation(160, ft.AnimationCurve.EASE_OUT_CUBIC),
+            ink=True,
+            tooltip=tooltip_txt,
+            on_click=on_click_cb,
+        )
+
+        def _hover_tile(e, t_box=tile):
+            is_h = (e.data is True or str(e.data).lower() == "true")
+            t_box.scale = 1.03 if is_h else 1.0
+            page.update()
+
+        tile.on_hover = _hover_tile
+        return tile, lbl_t
+
+    tile_calculadora, txt_tile_calc = crear_tile_modulo(
+        "Calculadora",
+        ft.Icons.SHOPPING_CART_CHECKOUT_ROUNDED,
+        "#0D9488",
+        "Calculadora de productos: sumar artículos al carrito, descontar stock y ver historial",
+        lambda e: abrir_modal_calculadora_productos(e, tab_inicial="carrito"),
+    )
+    estado["btn_calculadora_ref"] = txt_tile_calc
+
+    tile_facturacion, _ = crear_tile_modulo(
+        "Facturación",
+        ft.Icons.RECEIPT_LONG_ROUNDED,
+        "#4F46E5",
+        "Generar Factura formato estándar de Venezuela con celdas dinámicas",
+        lambda e: abrir_modal_factura_venezuela(e),
+    )
+
+    tile_nuevo, _ = crear_tile_modulo(
+        "Nuevo Artículo",
+        ft.Icons.ADD_BOX_ROUNDED,
+        "#0284C7",
+        "Registrar un nuevo producto con su foto y precios en el inventario",
+        abrir_modal_nuevo_producto,
+    )
+
+    tile_exportar, _ = crear_tile_modulo(
+        "PDF / Imprimir",
+        ft.Icons.PRINT_ROUNDED,
+        "#0F766E",
+        "Exportar o imprimir el listado completo del inventario en PDF o HTML",
+        abrir_modal_exportacion,
+    )
+
+    barra_modulos_modernos = ft.Column(controls=[], spacing=6)
+
+    def actualizar_layout_modulos():
+        if es_ancho_movil():
+            barra_modulos_modernos.controls = [
+                ft.Row(controls=[tile_calculadora, tile_facturacion], spacing=6),
+                ft.Row(controls=[tile_nuevo, tile_exportar], spacing=6),
+            ]
+        else:
+            barra_modulos_modernos.controls = [
+                ft.Row(controls=[tile_calculadora, tile_facturacion, tile_nuevo, tile_exportar], spacing=8),
+            ]
+
+    actualizar_layout_modulos()
 
     panel_superior_colapsable = ft.Container(
         content=ft.Column(
-            controls=[barra_superior, card_tasa_dolar, barra_kpis],
-            spacing=4,
+            controls=[barra_superior, barra_modulos_modernos, card_tasa_dolar, barra_kpis],
+            spacing=5,
             tight=True,
             scroll=ft.ScrollMode.HIDDEN,
         ),
@@ -4787,7 +5360,7 @@ def main(page: ft.Page):
     )
 
     # =========================================================================
-    # BARRA DE NAVEGACIÓN INFERIOR (NAVBAR MATERIAL 3)
+    # BARRA DE NAVEGACIÓN INFERIOR MODERNA (NAVBAR MATERIAL 3)
     # =========================================================================
     def on_nav_change(e):
         idx = getattr(e.control, "selected_index", 0)
@@ -4800,20 +5373,20 @@ def main(page: ft.Page):
         elif idx == 2:
             barra_navegacion.selected_index = 1 if estado["categoria_filtro"] == "stock" else 0
             page.update()
-            abrir_modal_nuevo_producto()
+            abrir_modal_calculadora_productos(tab_inicial="carrito")
         elif idx == 3:
             barra_navegacion.selected_index = 1 if estado["categoria_filtro"] == "stock" else 0
             page.update()
-            abrir_modal_tasas()
+            abrir_modal_factura_venezuela()
         elif idx == 4:
             barra_navegacion.selected_index = 1 if estado["categoria_filtro"] == "stock" else 0
             page.update()
-            abrir_modal_exportacion()
+            abrir_modal_nuevo_producto()
 
     barra_navegacion = ft.NavigationBar(
         selected_index=0,
         bgcolor=ft.Colors.WHITE,
-        indicator_color="#E0F2FE",
+        indicator_color="#CCFBF1",
         height=62,
         animation_duration=300,
         destinations=[
@@ -4821,30 +5394,31 @@ def main(page: ft.Page):
                 icon=ft.Icons.INVENTORY_2_OUTLINED,
                 selected_icon=ft.Icons.INVENTORY_2_ROUNDED,
                 label="Inventario",
-                tooltip="Ver todo el catálogo de productos ordenado de la A a la Z",
+                tooltip="Ver todo el catálogo de productos con sus imágenes",
             ),
             ft.NavigationBarDestination(
                 icon=ft.Icons.CHECK_CIRCLE_OUTLINE,
                 selected_icon=ft.Icons.CHECK_CIRCLE_ROUNDED,
                 label="Con Stock",
-                tooltip="Mostrar únicamente productos disponibles con existencias > 0",
+                tooltip="Mostrar únicamente productos disponibles en stock",
+            ),
+            ft.NavigationBarDestination(
+                icon=ft.Icons.SHOPPING_CART_OUTLINED,
+                selected_icon=ft.Icons.SHOPPING_CART_CHECKOUT_ROUNDED,
+                label="Calculadora",
+                tooltip="Abrir Calculadora de productos y carrito de compras",
+            ),
+            ft.NavigationBarDestination(
+                icon=ft.Icons.RECEIPT_LONG_OUTLINED,
+                selected_icon=ft.Icons.RECEIPT_LONG_ROUNDED,
+                label="Facturación",
+                tooltip="Generar Factura formato estándar de Venezuela",
             ),
             ft.NavigationBarDestination(
                 icon=ft.Icons.ADD_CIRCLE_OUTLINE_ROUNDED,
                 selected_icon=ft.Icons.ADD_CIRCLE_ROUNDED,
                 label="Nuevo",
-                tooltip="Crear y guardar un nuevo artículo en REM",
-            ),
-            ft.NavigationBarDestination(
-                icon=ft.Icons.CURRENCY_EXCHANGE_ROUNDED,
-                label="Tasa / 1100",
-                tooltip="Configurar Tasa Dólar BCV y Multiplicador Global",
-            ),
-            ft.NavigationBarDestination(
-                icon=ft.Icons.PRINT_OUTLINED,
-                selected_icon=ft.Icons.PRINT_ROUNDED,
-                label="Imprimir",
-                tooltip="Exportar listado de inventario a PDF, HTML o texto",
+                tooltip="Crear un nuevo artículo con imagen y precios",
             ),
         ],
         on_change=on_nav_change,
@@ -4852,6 +5426,7 @@ def main(page: ft.Page):
     page.navigation_bar = barra_navegacion
 
     def on_page_resize(e=None):
+        actualizar_layout_modulos()
         actualizar_layout_kpis()
         if not estado["modo_compacto"]:
             panel_superior_colapsable.height = obtener_altura_panel_expandido()

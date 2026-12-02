@@ -55,8 +55,9 @@ jobs:
           make_latest: true
           body: |
             ### Novedades de REM:
-            - **Facturación Formato Estándar de Venezuela**: Nuevo módulo «Facturación» (también enlazado al carrito) con encabezado de empresa editable (`REM`), datos del cliente (`Nombre`, `Apellido` y `Dirección corta`), tabla de celdas dinámicas (`Cantidad`, `Descripción`, `Precio Base`, `Precio Total`), desglose opcional de `Subtotal + IVA (16%)` y fila final de `Valor Total` lista para PDF Carta e impresión HTML.
-            - **Calculadora de Productos y Carrito de Compras**: Busca y añade artículos disponibles en stock mostrando en tiempo real los 3 totales generales (`Precio Venta $`, `Multiplicador Bs.` y `Ajustado BCV $`), con descuento automático de inventario e historial SQLite.
+            - **Nueva Interfaz Moderna y Mejor Distribución de Módulos**: Paleta renovada (Océano / Petróleo / Esmeralda), cabecera despejada de 1 sola línea, cuadrícula moderna de acciones principales y tarjetas con encabezado superior de color.
+            - **Imágenes de Productos en Búsqueda, Vista y Formularios**: Incluye miniatura visual en cada tarjeta y en el buscador de la calculadora/facturación, visor ampliado al tocar la imagen y subida directa de foto desde galería o PC.
+            - **Facturación Formato Estándar de Venezuela** y **Calculadora de Productos (Carrito + Descuento Automático de Stock + Historial SQLite)**.
             - **Identidad Visual REM, Acerca de (`Jhonny Ocariz`) y Arranque Ultrarrápido**.
           files: |
             build/apk/REM_v1.3.apk

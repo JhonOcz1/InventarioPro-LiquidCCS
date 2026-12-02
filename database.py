@@ -18,6 +18,7 @@ _ultima_fecha_sync = "Guardada local"
 # Cachés en memoria RAM para filtrado/estadísticas instantáneos (< 1 ms)
 _CACHE_PRODUCTOS: Optional[List[Dict[str, Any]]] = None
 _CACHE_TASAS: Optional[Dict[str, float]] = None
+_CACHE_IMAGEN_BYTES: Dict[str, bytes] = {}
 
 
 def invalidar_cache(invalidar_productos: bool = True, invalidar_tasas: bool = False):
@@ -27,6 +28,83 @@ def invalidar_cache(invalidar_productos: bool = True, invalidar_tasas: bool = Fa
         _CACHE_PRODUCTOS = None
     if invalidar_tasas:
         _CACHE_TASAS = None
+
+
+def get_imagenes_productos_dir() -> str:
+    """Directorio persistente y escribible para almacenar las fotos de productos en Android y PC."""
+    ruta_imgs = os.path.join(get_writable_app_dir(), "imagenes_productos")
+    os.makedirs(ruta_imgs, exist_ok=True)
+    return ruta_imgs
+
+
+def guardar_imagen_producto_archivo(
+    nombre_archivo: str,
+    contenido_bytes: Optional[bytes] = None,
+    ruta_origen: Optional[str] = None,
+    sku_ref: str = "PROD",
+) -> Optional[str]:
+    """
+    Guarda una copia persistente de la imagen seleccionada en imagenes_productos/
+    y retorna el nombre de archivo relativo para almacenar en SQLite.
+    """
+    import time as _time
+
+    ext = os.path.splitext(nombre_archivo or "")[1].lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"):
+        ext = ".jpg"
+
+    sku_seguro = re.sub(r"[^A-Za-z0-9_-]", "", (sku_ref or "PROD"))[:20] or "PROD"
+    nuevo_nombre = f"img_{sku_seguro}_{int(_time.time() * 1000)}{ext}"
+    destino = os.path.join(get_imagenes_productos_dir(), nuevo_nombre)
+
+    try:
+        if contenido_bytes:
+            with open(destino, "wb") as f:
+                f.write(contenido_bytes)
+            _CACHE_IMAGEN_BYTES[nuevo_nombre] = contenido_bytes
+            return nuevo_nombre
+        if ruta_origen and os.path.isfile(ruta_origen):
+            shutil.copy(ruta_origen, destino)
+            with open(destino, "rb") as f:
+                _CACHE_IMAGEN_BYTES[nuevo_nombre] = f.read()
+            return nuevo_nombre
+    except Exception:
+        return None
+    return None
+
+
+def obtener_src_imagen_producto(imagen_ruta: Optional[str]):
+    """
+    Resuelve el origen visual compatible con ft.Image(src=...) tanto en Android APK como en PC:
+    - URL http/https -> retorna el string URL.
+    - Archivo guardado en imagenes_productos/ o ruta local -> retorna bytes cacheados en RAM.
+    """
+    if not imagen_ruta:
+        return None
+    limpia = str(imagen_ruta).strip()
+    if not limpia:
+        return None
+    if limpia.startswith(("http://", "https://", "data:")):
+        return limpia
+    if limpia in _CACHE_IMAGEN_BYTES:
+        return _CACHE_IMAGEN_BYTES[limpia]
+
+    candidatos = [
+        os.path.join(get_imagenes_productos_dir(), limpia),
+        limpia,
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", limpia),
+    ]
+    for ruta_c in candidatos:
+        if os.path.isfile(ruta_c):
+            try:
+                with open(ruta_c, "rb") as f:
+                    data = f.read()
+                if data:
+                    _CACHE_IMAGEN_BYTES[limpia] = data
+                    return data
+            except Exception:
+                continue
+    return None
 
 
 def get_writable_app_dir() -> str:
@@ -419,7 +497,8 @@ def seed_database():
             cur_f = conn_fast.cursor()
             cur_f.execute(
                 "SELECT COUNT(*) AS total, "
-                "SUM(CASE WHEN descripcion IS NULL OR TRIM(descripcion) = '' THEN 1 ELSE 0 END) AS sin_desc "
+                "SUM(CASE WHEN descripcion IS NULL OR TRIM(descripcion) = '' THEN 1 ELSE 0 END) AS sin_desc, "
+                "COUNT(imagen_ruta) AS con_img "
                 "FROM productos"
             )
             stats_row = cur_f.fetchone()
@@ -460,16 +539,21 @@ def seed_database():
         costo_usd REAL NULL,
         ubicacion_nota TEXT NULL,
         descripcion TEXT NULL,
+        imagen_ruta TEXT NULL,
         activo INTEGER NOT NULL DEFAULT 1,
         fecha_actualizacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
     """)
 
-    # Migración segura si existía tabla previa sin columna descripcion
-    try:
-        cursor.execute("ALTER TABLE productos ADD COLUMN descripcion TEXT NULL;")
-    except sqlite3.OperationalError:
-        pass
+    # Migraciones seguras si existía tabla previa sin columnas recientes
+    for col_sql in (
+        "ALTER TABLE productos ADD COLUMN descripcion TEXT NULL;",
+        "ALTER TABLE productos ADD COLUMN imagen_ruta TEXT NULL;",
+    ):
+        try:
+            cursor.execute(col_sql)
+        except sqlite3.OperationalError:
+            pass
 
     # Índices para búsquedas y ordenamiento instantáneo (Stock primero A-Z)
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_productos_activo_id ON productos(activo, id);")
@@ -813,7 +897,8 @@ def obtener_producto_por_id(producto_id: int) -> Optional[Dict[str, Any]]:
 
 def agregar_producto(sku: str, nombre: str, cantidad: int, precio_detal: Optional[float],
                      precio_descuento: Optional[float], costo: Optional[float],
-                     ubicacion: Optional[str], descripcion: Optional[str] = None) -> bool:
+                     ubicacion: Optional[str], descripcion: Optional[str] = None,
+                     imagen_ruta: Optional[str] = None) -> bool:
     """Inserta un nuevo artículo en la base de datos e invalida la caché de productos."""
     conn = get_connection()
     cursor = conn.cursor()
@@ -821,13 +906,14 @@ def agregar_producto(sku: str, nombre: str, cantidad: int, precio_detal: Optiona
     nombre_norm = nombre.strip().upper()
     ubicacion_norm = ubicacion.strip() if ubicacion and ubicacion.strip() else None
     desc_norm = descripcion.strip() if descripcion and descripcion.strip() else None
+    img_norm = imagen_ruta.strip() if imagen_ruta and imagen_ruta.strip() else None
 
     try:
         cursor.execute("DELETE FROM productos WHERE sku = ? AND activo = 0", (sku_norm,))
         cursor.execute("""
-        INSERT INTO productos (sku, nombre, cantidad, precio_detal_usd, precio_descuento_usd, costo_usd, ubicacion_nota, descripcion)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?);
-        """, (sku_norm, nombre_norm, cantidad, precio_detal, precio_descuento, costo, ubicacion_norm, desc_norm))
+        INSERT INTO productos (sku, nombre, cantidad, precio_detal_usd, precio_descuento_usd, costo_usd, ubicacion_nota, descripcion, imagen_ruta)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """, (sku_norm, nombre_norm, cantidad, precio_detal, precio_descuento, costo, ubicacion_norm, desc_norm, img_norm))
         conn.commit()
         invalidar_cache(invalidar_productos=True)
         return True
@@ -839,7 +925,8 @@ def agregar_producto(sku: str, nombre: str, cantidad: int, precio_detal: Optiona
 
 def actualizar_producto(producto_id: int, sku: str, nombre: str, cantidad: int, precio_detal: Optional[float],
                         precio_descuento: Optional[float], costo: Optional[float],
-                        ubicacion: Optional[str], descripcion: Optional[str] = None) -> bool:
+                        ubicacion: Optional[str], descripcion: Optional[str] = None,
+                        imagen_ruta: Optional[str] = "__MANTENER__") -> bool:
     """Actualiza los datos de un artículo existente e invalida la caché de productos."""
     conn = get_connection()
     cursor = conn.cursor()
@@ -849,11 +936,19 @@ def actualizar_producto(producto_id: int, sku: str, nombre: str, cantidad: int, 
     desc_norm = descripcion.strip() if descripcion and descripcion.strip() else None
 
     try:
-        cursor.execute("""
-        UPDATE productos 
-        SET sku = ?, nombre = ?, cantidad = ?, precio_detal_usd = ?, precio_descuento_usd = ?, costo_usd = ?, ubicacion_nota = ?, descripcion = ?, fecha_actualizacion = CURRENT_TIMESTAMP
-        WHERE id = ?;
-        """, (sku_norm, nombre_norm, cantidad, precio_detal, precio_descuento, costo, ubicacion_norm, desc_norm, producto_id))
+        if imagen_ruta == "__MANTENER__":
+            cursor.execute("""
+            UPDATE productos 
+            SET sku = ?, nombre = ?, cantidad = ?, precio_detal_usd = ?, precio_descuento_usd = ?, costo_usd = ?, ubicacion_nota = ?, descripcion = ?, fecha_actualizacion = CURRENT_TIMESTAMP
+            WHERE id = ?;
+            """, (sku_norm, nombre_norm, cantidad, precio_detal, precio_descuento, costo, ubicacion_norm, desc_norm, producto_id))
+        else:
+            img_norm = imagen_ruta.strip() if imagen_ruta and imagen_ruta.strip() else None
+            cursor.execute("""
+            UPDATE productos 
+            SET sku = ?, nombre = ?, cantidad = ?, precio_detal_usd = ?, precio_descuento_usd = ?, costo_usd = ?, ubicacion_nota = ?, descripcion = ?, imagen_ruta = ?, fecha_actualizacion = CURRENT_TIMESTAMP
+            WHERE id = ?;
+            """, (sku_norm, nombre_norm, cantidad, precio_detal, precio_descuento, costo, ubicacion_norm, desc_norm, img_norm, producto_id))
         conn.commit()
         invalidar_cache(invalidar_productos=True)
         return True
@@ -861,6 +956,25 @@ def actualizar_producto(producto_id: int, sku: str, nombre: str, cantidad: int, 
         return False
     finally:
         conn.close()
+
+
+def actualizar_solo_imagen_producto(producto_id: int, imagen_ruta: Optional[str]) -> bool:
+    """Asigna o elimina rápidamente la imagen de un producto en SQLite y en la caché RAM."""
+    img_norm = imagen_ruta.strip() if imagen_ruta and imagen_ruta.strip() else None
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "UPDATE productos SET imagen_ruta = ?, fecha_actualizacion = CURRENT_TIMESTAMP WHERE id = ?",
+        (img_norm, int(producto_id)),
+    )
+    conn.commit()
+    conn.close()
+    if _CACHE_PRODUCTOS is not None:
+        for p in _CACHE_PRODUCTOS:
+            if p["id"] == int(producto_id):
+                p["imagen_ruta"] = img_norm
+                break
+    return True
 
 
 def actualizar_solo_cantidad(producto_id: int, nueva_cantidad: int) -> bool:
