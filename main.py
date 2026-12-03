@@ -65,7 +65,7 @@ def main(page: ft.Page):
         return False
 
     def obtener_altura_panel_expandido() -> int:
-        return 326 if es_ancho_movil() else 226
+        return 276 if es_ancho_movil() else 184
 
     tasas_iniciales = database.obtener_tasas()
     estado = {
@@ -192,6 +192,46 @@ def main(page: ft.Page):
             except Exception:
                 pass
         notificar(f"{etiqueta} listo en pantalla.")
+
+    async def _guardar_pdf_nativo_async(nombre_archivo: str, pdf_bytes: bytes, ruta_respaldo: str = ""):
+        try:
+            ruta_elegida = await file_picker.save_file(
+                dialog_title="Guardar Factura / Reporte PDF",
+                file_name=nombre_archivo,
+                file_type=ft.FilePickerFileType.CUSTOM,
+                allowed_extensions=["pdf"],
+                src_bytes=pdf_bytes,
+            )
+            if ruta_elegida:
+                if os.path.isfile(ruta_elegida) and os.path.getsize(ruta_elegida) == 0:
+                    with open(ruta_elegida, "wb") as f:
+                        f.write(pdf_bytes)
+                notificar(f"PDF guardado correctamente: {os.path.basename(ruta_elegida)}")
+                if sys.platform.startswith("win"):
+                    try:
+                        os.startfile(ruta_elegida)
+                    except Exception:
+                        pass
+            else:
+                if ruta_respaldo and os.path.isfile(ruta_respaldo):
+                    notificar(f"PDF disponible en: {ruta_respaldo}")
+        except Exception:
+            if ruta_respaldo and os.path.isfile(ruta_respaldo):
+                notificar(f"PDF guardado en: {ruta_respaldo}")
+                if sys.platform.startswith("win"):
+                    try:
+                        os.startfile(ruta_respaldo)
+                    except Exception:
+                        pass
+            else:
+                notificar("No se pudo guardar el PDF.", es_error=True)
+
+    def guardar_pdf_nativo(nombre_archivo: str, pdf_bytes: bytes, ruta_respaldo: str = ""):
+        """Guarda un PDF en Android (selector nativo Descargas/Documentos) y en PC."""
+        if hasattr(page, "run_task"):
+            page.run_task(_guardar_pdf_nativo_async, nombre_archivo, pdf_bytes, ruta_respaldo)
+        elif ruta_respaldo:
+            notificar(f"PDF guardado en: {ruta_respaldo}")
 
     # =========================================================================
     # NOTIFICACIONES
@@ -899,13 +939,17 @@ def main(page: ft.Page):
             except Exception:
                 pass
 
+    def on_busqueda_focus(e):
+        """Colapsa los módulos inferiores al tocar el buscador para que el teclado móvil no tape la barra."""
+        if not estado["modo_compacto"]:
+            aplicar_modo_compacto(True, actualizar_ui=True)
+
     def on_busqueda_change(e):
         estado["filtro_texto"] = input_busqueda.value or ""
         estado["pagina_actual"] = 1
         if estado["filtro_texto"].strip():
             aplicar_modo_compacto(True, actualizar_ui=False)
         recargar_datos_y_renderizar()
-        ir_al_inicio_lista()
 
     def limpiar_busqueda(e):
         if not input_busqueda.value and not estado["filtro_texto"]:
@@ -914,7 +958,6 @@ def main(page: ft.Page):
         estado["filtro_texto"] = ""
         estado["pagina_actual"] = 1
         recargar_datos_y_renderizar()
-        ir_al_inicio_lista()
 
     input_busqueda = ft.TextField(
         hint_text="Buscar nombre, característica, SKU o ubicación...",
@@ -928,13 +971,14 @@ def main(page: ft.Page):
         ),
         bgcolor=ft.Colors.WHITE,
         border_color="#94A3B8",
-        focused_border_color="#0284C7",
+        focused_border_color="#0D9488",
         border_radius=10,
         content_padding=ft.Padding.symmetric(horizontal=8, vertical=6),
         text_size=13,
         height=42,
         expand=True,
         tooltip="Buscar artículos por nombre, característica, código SKU o ubicación",
+        on_focus=on_busqueda_focus,
         on_change=on_busqueda_change,
     )
 
@@ -1001,7 +1045,7 @@ def main(page: ft.Page):
 
     modulos_accesibles_compactos = ft.Container(
         content=ft.Row(
-            controls=[btn_quick_calc, btn_quick_factura, btn_quick_tasa, btn_quick_import, btn_quick_export, btn_quick_info],
+            controls=[btn_quick_calc, btn_quick_factura],
             spacing=2,
             vertical_alignment=ft.CrossAxisAlignment.CENTER,
         ),
@@ -1025,13 +1069,13 @@ def main(page: ft.Page):
         panel_superior_colapsable.scale = 0.96 if compacto else 1.0
         panel_superior_colapsable.offset = ft.Offset(0, -0.05) if compacto else ft.Offset(0, 0)
 
-        modulos_accesibles_compactos.width = 204 if compacto else 0
+        modulos_accesibles_compactos.width = 68 if compacto else 0
         modulos_accesibles_compactos.opacity = 1.0 if compacto else 0.0
         badge_resumen_compacto.visible = compacto
 
         icono_toggle_compacto.rotate = ft.Rotate(math.pi if compacto else 0)
         btn_toggle_compacto_box.tooltip = (
-            "Desplegar barra de información" if compacto else "Ocultar barra de información"
+            "Desplegar módulos y resumen" if compacto else "Ocultar módulos y resumen"
         )
         if actualizar_ui:
             page.update()
@@ -4016,14 +4060,8 @@ def main(page: ft.Page):
 
         def abrir_pdf_fac(ev=None):
             ruta = export_service.exportar_factura_vzla_pdf(factura)
-            notificar(f"Factura PDF guardada: {os.path.basename(ruta)}")
-            try:
-                if sys.platform.startswith("win"):
-                    os.startfile(ruta)
-                else:
-                    webbrowser.open(f"file://{ruta}")
-            except Exception:
-                pass
+            pdf_bytes = export_service.generar_factura_vzla_pdf_bytes(factura)
+            guardar_pdf_nativo(f"Factura_{factura.get('nro_factura', 'REM')}.pdf", pdf_bytes, ruta)
 
         def imprimir_html_fac(ev=None):
             ruta = export_service.exportar_factura_vzla_html(factura)
@@ -4223,12 +4261,13 @@ def main(page: ft.Page):
                         ft.Row(
                             controls=[
                                 ft.FilledButton(
-                                    content="PDF Carta",
+                                    content="Guardar PDF (Media Hoja)",
                                     icon=ft.Icons.PICTURE_AS_PDF_ROUNDED,
                                     bgcolor="#DC2626",
                                     color=ft.Colors.WHITE,
                                     height=38,
                                     style=compact_btn_style,
+                                    tooltip="Guardar PDF en formato Media Hoja (Original Cliente + Copia Local)",
                                     on_click=abrir_pdf_fac,
                                 ),
                                 ft.FilledButton(
@@ -4363,6 +4402,30 @@ def main(page: ft.Page):
             bgcolor=p_col["card"],
             content_padding=ft.Padding.symmetric(horizontal=10, vertical=8),
             height=42,
+            expand=True,
+        )
+        in_cli_ci = ft.TextField(
+            label="C.I. / RIF",
+            hint_text="Ej. V-12345678",
+            text_size=13,
+            border_radius=9,
+            border_color="#A5B4FC" if not estado["modo_oscuro"] else p_col["border"],
+            focused_border_color="#4F46E5",
+            bgcolor=p_col["card"],
+            content_padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            height=42,
+            width=125 if es_mov else 160,
+        )
+        in_observaciones = ft.TextField(
+            label="Observaciones (Opcional)",
+            hint_text="Ej. Pago móvil / Garantía...",
+            text_size=12,
+            border_radius=9,
+            border_color=p_col["border"],
+            focused_border_color="#4F46E5",
+            bgcolor=p_col["card"],
+            content_padding=ft.Padding.symmetric(horizontal=10, vertical=6),
+            height=38,
             expand=True,
         )
 
@@ -4757,7 +4820,7 @@ def main(page: ft.Page):
             res_g = database.guardar_factura_vzla(
                 empresa_nombre=in_empresa.value or "REM",
                 cliente_nombre=nom_c,
-                cliente_apellido=ape_c or "-",
+                cliente_apellido=ape_c or "",
                 cliente_direccion=dir_c or "Venezuela",
                 items=items_guardar,
                 aplica_iva=estado_fac["aplica_iva"],
@@ -4765,6 +4828,8 @@ def main(page: ft.Page):
                 tasa_bcv=estado["tasa_bcv"],
                 compra_id=compra_origen_id,
                 descontar_stock=bool(estado_fac["descontar_stock"] and compra_origen_id is None),
+                cliente_ci=(in_cli_ci.value or "").strip(),
+                observaciones=(in_observaciones.value or "").strip(),
             )
             if not res_g.get("exito") or not res_g.get("factura"):
                 notificar(res_g.get("mensaje") or "Error al generar la factura.", es_error=True)
@@ -4780,17 +4845,13 @@ def main(page: ft.Page):
 
             if accion_posterior == "pdf":
                 ruta_p = export_service.exportar_factura_vzla_pdf(fac_creada)
-                notificar(f"Factura {fac_creada['nro_factura']} guardada en PDF.")
-                try:
-                    if sys.platform.startswith("win"):
-                        os.startfile(ruta_p)
-                    else:
-                        webbrowser.open(f"file://{ruta_p}")
-                except Exception:
-                    pass
+                pdf_b = export_service.generar_factura_vzla_pdf_bytes(fac_creada)
+                abrir_vista_factura_emitida(fac_creada)
+                guardar_pdf_nativo(f"Factura_{fac_creada['nro_factura']}.pdf", pdf_b, ruta_p)
+                return
             elif accion_posterior == "html":
                 ruta_h = export_service.exportar_factura_vzla_html(fac_creada)
-                notificar(f"Factura {fac_creada['nro_factura']} abierta para imprimir.")
+                notificar(f"Factura {fac_creada['nro_factura']} lista para imprimir (2 mitades).")
                 try:
                     webbrowser.open(f"file://{ruta_h}")
                 except Exception:
@@ -4889,7 +4950,7 @@ def main(page: ft.Page):
                             ),
                             ft.Text("DATOS DEL CLIENTE", size=10, weight=ft.FontWeight.BOLD, color="#4F46E5"),
                             ft.Row(controls=[in_cli_nombre, in_cli_apellido], spacing=6),
-                            ft.Row(controls=[in_cli_direccion], spacing=6),
+                            ft.Row(controls=[in_cli_direccion, in_cli_ci], spacing=6),
                         ],
                         spacing=7,
                     ),
@@ -4984,6 +5045,7 @@ def main(page: ft.Page):
 
                 bloque_cierre = ft.Column(
                     controls=[
+                        ft.Row(controls=[in_observaciones], spacing=6),
                         ft.Row(
                             controls=controles_switches,
                             spacing=12,
@@ -5343,7 +5405,7 @@ def main(page: ft.Page):
 
     panel_superior_colapsable = ft.Container(
         content=ft.Column(
-            controls=[barra_superior, barra_modulos_modernos, card_tasa_dolar, barra_kpis],
+            controls=[barra_modulos_modernos, card_tasa_dolar, barra_kpis],
             spacing=5,
             tight=True,
             scroll=ft.ScrollMode.HIDDEN,
@@ -5439,8 +5501,9 @@ def main(page: ft.Page):
     # =========================================================================
     contenido_principal = ft.Column(
         controls=[
-            panel_superior_colapsable,
+            barra_superior,
             fila_busqueda,
+            panel_superior_colapsable,
             fila_filtros,
             barra_carrito_flotante,
             lista_cards_container,

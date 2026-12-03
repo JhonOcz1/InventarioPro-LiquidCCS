@@ -1734,7 +1734,9 @@ def _asegurar_tablas_facturas_vzla(cursor=None):
         empresa_nombre TEXT NOT NULL DEFAULT 'REM',
         cliente_nombre TEXT NOT NULL DEFAULT '',
         cliente_apellido TEXT NOT NULL DEFAULT '',
+        cliente_ci TEXT NOT NULL DEFAULT '',
         cliente_direccion TEXT NOT NULL DEFAULT '',
+        observaciones TEXT NOT NULL DEFAULT '',
         moneda TEXT NOT NULL DEFAULT 'USD',
         tasa_bcv REAL NOT NULL DEFAULT 0.0,
         aplica_iva INTEGER NOT NULL DEFAULT 1,
@@ -1745,6 +1747,15 @@ def _asegurar_tablas_facturas_vzla(cursor=None):
         compra_id INTEGER NULL
     );
     """)
+
+    for col_f_sql in (
+        "ALTER TABLE facturas_vzla ADD COLUMN cliente_ci TEXT NOT NULL DEFAULT '';",
+        "ALTER TABLE facturas_vzla ADD COLUMN observaciones TEXT NOT NULL DEFAULT '';",
+    ):
+        try:
+            cursor.execute(col_f_sql)
+        except sqlite3.OperationalError:
+            pass
 
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS factura_vzla_items (
@@ -1882,6 +1893,8 @@ def guardar_factura_vzla(
     tasa_bcv: Optional[float] = None,
     compra_id: Optional[int] = None,
     descontar_stock: bool = False,
+    cliente_ci: str = "",
+    observaciones: str = "",
 ) -> Dict[str, Any]:
     """
     Registra una factura con el formato estándar de Venezuela en SQLite.
@@ -1900,8 +1913,10 @@ def guardar_factura_vzla(
     calc = calcular_totales_factura_vzla(items_validos, aplica_iva=aplica_iva)
     emp_clean = (empresa_nombre or "").strip() or "REM"
     nom_clean = (cliente_nombre or "").strip() or "Consumidor"
-    ape_clean = (cliente_apellido or "").strip() or "Final"
+    ape_clean = (cliente_apellido or "").strip() or ""
+    ci_clean = (cliente_ci or "").strip()
     dir_clean = (cliente_direccion or "").strip() or "Venezuela"
+    obs_clean = (observaciones or "").strip()
     mon_clean = (moneda or "USD").upper()
     t_bcv = float(tasa_bcv) if (tasa_bcv and float(tasa_bcv) > 0) else obtener_tasas()["tasa_bcv"]
 
@@ -1948,10 +1963,11 @@ def guardar_factura_vzla(
             """
             INSERT INTO facturas_vzla (
                 nro_factura, nro_control, fecha_emision,
-                empresa_nombre, cliente_nombre, cliente_apellido, cliente_direccion,
+                empresa_nombre, cliente_nombre, cliente_apellido, cliente_ci,
+                cliente_direccion, observaciones,
                 moneda, tasa_bcv, aplica_iva, iva_porcentaje,
                 subtotal, monto_iva, valor_total, compra_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 nro_fac,
@@ -1960,7 +1976,9 @@ def guardar_factura_vzla(
                 emp_clean,
                 nom_clean,
                 ape_clean,
+                ci_clean,
                 dir_clean,
+                obs_clean,
                 mon_clean,
                 t_bcv,
                 1 if aplica_iva else 0,
